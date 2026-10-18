@@ -1,0 +1,32 @@
+# segsmith class config: segsmith label ./photos --out ./labels --config examples/classes.yaml
+#
+# Per class:
+#   name       required; used in classes.json, COCO, YOLO and the overlay legend
+#   prompts    text prompts for SAM 3 (synonyms); default: the name
+#   threshold  SAM 3 score needed (0-1); default: the top-level threshold
+#   kind       thing (countable, wins overlaps) or stuff (regions like wall, floor, sky); default: guessed
+#   ade20k     ADE20K classes that must agree (names or ids, see `segsmith classes --ade20k`);
+#              "auto" (default) matches by name, "none" = trust SAM 3 alone
+#   color      [r, g, b] for overlays
+threshold: 0.4
+
+classes:
+  - name: sofa
+    prompts: [sofa, couch]
+  - name: armchair
+  - name: rug
+    prompts: [rug, carpet]
+    ade20k: [rug]
+  - name: lamp
+    prompts: [lamp, floor lamp, table lamp]
+  - name: plant
+    prompts: [potted plant, houseplant]
+  - name: picture
+    prompts: [framed picture, painting, poster]
+  - name: window
+  - name: door
+  - name: radiator
+    threshold: 0.5
+  - name: power socket          # no ADE20K counterpart: SAM 3 alone
+    prompts: [power socket, electrical outlet]
+    threshold: 0.5
