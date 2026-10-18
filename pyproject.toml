@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "segsmith"
+version = "0.1.0"
+description = "Label photos locally with text prompts: SAM 3 masks, OneFormer cross-check, COCO/YOLO/Label Studio exports."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/segsmith/_vendor/moge/LICENSE"]
+authors = [{ name = "The segsmith authors" }]
+requires-python = ">=3.10"
+keywords = ["segmentation", "auto-labeling", "sam3", "dataset", "annotation", "coco", "yolo", "computer-vision"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Image Recognition",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "torch>=2.4",
+  "torchvision>=0.19",
+  "transformers>=5.0",
+  "huggingface_hub>=0.30",
+  "numpy>=1.24",
+  "pillow>=10.1",
+  "scipy>=1.10",
+  "tqdm>=4.60",
+  "pyyaml>=6.0",
+  "opencv-python-headless>=4.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "pycocotools>=2.0.8"]
+
+[project.scripts]
+segsmith = "segsmith.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/savefimvasil/segsmith"
+Issues = "https://github.com/savefimvasil/segsmith/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/segsmith"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["docs/media", "tests/data", ".github"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: runs the real models on photos in $SEGSMITH_E2E_PHOTOS (slow, downloads weights)"]
+addopts = "-m 'not e2e'"
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+extend-exclude = ["src/segsmith/_vendor", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E731", "E741", "B905"]
