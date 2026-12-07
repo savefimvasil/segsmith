@@ -3,7 +3,8 @@
 
 - unreadable   the file does not open as an image
 - tiny         shorter side under --min-side px
-- grey         black-and-white or sepia (colourfulness under 12, Hasler & Suesstrunk)
+- grey         black-and-white (colourfulness under 4, Hasler & Suesstrunk). Sepia and other toned prints
+               are not caught: they score like a photo of a white or grey room, which must stay
 - graphic      screenshots, drawings, diagrams: most pixels sit in perfectly flat areas
 - holdout      near-duplicate (dHash) of a photo in --holdout (keeps eval sets out of training data)
 - duplicate    near-duplicate of a larger photo in the same folder
@@ -19,9 +20,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from .pipeline import EXTS, discover
+from .pipeline import EXTS, discover, load_photo
 
-GREY_BELOW = 12.0
+GREY_BELOW = 4.0   # true greyscale scores 0-2; photos of white or grey rooms start around 7
 FLAT_ABOVE = 0.55
 
 
@@ -79,15 +80,24 @@ def clean(inp, holdout=None, dry_run=False, min_side=480, rooms_only=False, dup_
     root = Path(inp)
     if not root.is_dir():
         raise SystemExit(f"{inp} is not a folder")
+    if min_side < 1 or dup_distance < 0:
+        raise SystemExit("--min-side must be at least 1 and --dup-distance at least 0")
     items = [p for p, _ in discover(root)]
     rej_root = root / "_rejected"
     held = []
     if holdout:
+        if not Path(holdout).exists():
+            raise SystemExit(f"--holdout: no such file or folder: {holdout}")
         hp = [p for p, _ in discover(holdout)]
+        inside = {p.resolve() for p in hp}
+        n = len(items)
+        items = [p for p in items if p.resolve() not in inside]     # a holdout folder inside the input stays put
+        if len(items) < n:
+            print(f"{n - len(items)} holdout photos are inside {root}: left where they are. Keep the holdout in a "
+                  "folder that starts with '_' (or outside) so that `segsmith label` skips it.", file=sys.stderr)
         for p in tqdm(hp, desc="hashing holdout", unit="photo"):
             try:
-                with Image.open(p) as im:
-                    held.append((p, *hashes(ImageOps.exif_transpose(im))))
+                held.append((p, *hashes(load_photo(p))))
             except Exception:  # noqa: BLE001
                 continue
     screen = room_screen(device) if rooms_only else None
@@ -96,9 +106,11 @@ def clean(inp, holdout=None, dry_run=False, min_side=480, rooms_only=False, dup_
     for p in tqdm(items, desc="checking", unit="photo"):
         try:
             with Image.open(p) as im:
-                im = ImageOps.exif_transpose(im)
-                im.load()
-                im = im.convert("RGB")
+                w, h = ImageOps.exif_transpose(im).size
+            if min(w, h) < min_side:
+                verdict[p] = ("tiny", f"{w}x{h}")
+                continue
+            im = load_photo(p)               # the same reader as `segsmith label`: 16-bit, CMYK, alpha, EXIF
         except Exception as e:  # noqa: BLE001
             verdict[p] = ("unreadable", f"{type(e).__name__}: {e}")
             continue
@@ -136,13 +148,13 @@ def clean(inp, holdout=None, dry_run=False, min_side=480, rooms_only=False, dup_
             reps.append((p, h1, h2))
     report = []
     for p, (reason, detail) in sorted(verdict.items()):
-        dst = rej_root / reason / p.relative_to(root)
+        dst = _free_name(rej_root / reason / p.relative_to(root))
         report.append({"file": str(p), "reason": reason, "detail": detail, "moved_to": None if dry_run else str(dst)})
         if not dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(p), dst)
     if report and not dry_run:
-        with open(rej_root / "report.jsonl", "a") as f:
+        with open(rej_root / "report.jsonl", "a", encoding="utf-8") as f:
             f.write("".join(json.dumps(r) + "\n" for r in report))
     counts = {}
     for r in report:
@@ -154,6 +166,16 @@ def clean(inp, holdout=None, dry_run=False, min_side=480, rooms_only=False, dup_
         for r in report:
             print(f"{r['reason']:<10} {r['file']}  ({r['detail']})")
     return report
+
+
+def _free_name(dst: Path) -> Path:
+    """dst, or dst with -2, -3 ... before the extension when something is already there: a move never
+    replaces a file rejected earlier."""
+    n, out = 1, dst
+    while out.exists() or out.is_symlink():
+        n += 1
+        out = dst.with_name(f"{dst.stem}-{n}{dst.suffix}")
+    return out
 
 
 __all__ = ["clean", "EXTS"]
