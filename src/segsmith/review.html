@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>segsmith review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#111214; --panel:#1a1b1e; --line:#2a2c31; --text:#e8e8ea; --muted:#9a9ca3; --accent:#7aa2ff; --good:#4cc38a; --bad:#ef5f5f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); display:grid; grid-template-columns:280px 1fr 240px; height:100vh; overflow:hidden; }
+  aside, #side { background:var(--panel); border-right:1px solid var(--line); overflow:auto; }
+  #side { border-right:0; border-left:1px solid var(--line); padding:14px; }
+  h1 { font-size:15px; margin:0; padding:14px 14px 4px; }
+  .sub { color:var(--muted); font-size:12px; padding:0 14px 10px; border-bottom:1px solid var(--line); }
+  .item { display:flex; align-items:center; gap:8px; padding:7px 14px; cursor:pointer; border-bottom:1px solid #202125; }
+  .item:hover { background:#202227; } .item.cur { background:#25324d; }
+  .bar { flex:0 0 46px; height:6px; background:#2c2e33; border-radius:3px; overflow:hidden; }
+  .bar i { display:block; height:100%; }
+  .name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
+  .conf { font-variant-numeric:tabular-nums; color:var(--muted); font-size:12px; }
+  .st { font-size:11px; width:16px; text-align:center; }
+  main { position:relative; display:flex; flex-direction:column; min-width:0; }
+  #top { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); }
+  #title { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pill { padding:2px 8px; border-radius:4px; font-size:12px; background:#2a2c31; color:var(--muted); }
+  .pill.accepted { background:#173d2b; color:var(--good); } .pill.rejected { background:#4a1d1d; color:var(--bad); } .pill.edited { background:#1f2f52; color:var(--accent); }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; padding:12px; min-height:0; }
+  canvas { max-width:100%; max-height:100%; border-radius:6px; cursor:crosshair; }
+  #keys { padding:8px 16px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:4px 16px; }
+  kbd { background:#2a2c31; border:1px solid #3a3c42; border-bottom-width:2px; border-radius:4px; padding:0 5px; font:11px ui-monospace,monospace; color:var(--text); }
+  .cls { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:5px; cursor:pointer; }
+  .cls:hover { background:#24262b; } .cls.active { outline:1px solid var(--accent); }
+  .sw { width:14px; height:14px; border-radius:3px; flex:0 0 14px; }
+  .hatch { background:repeating-linear-gradient(45deg,#bbb 0 3px,#666 3px 6px); }
+  .k { margin-left:auto; } h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:4px 0 8px; }
+  #msg { position:absolute; top:58px; left:50%; transform:translateX(-50%); background:#25324d; padding:6px 12px; border-radius:6px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #msg.show { opacity:1; } .stat { color:var(--muted); font-size:12px; margin-top:16px; line-height:1.7; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>segsmith review</h1>
+  <div class="sub" id="count"></div>
+  <div id="list"></div>
+</aside>
+<main>
+  <div id="top"><span id="title"></span><span class="pill" id="status">-</span><span class="pill" id="cf"></span></div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="msg"></div>
+  <div id="keys">
+    <span><kbd>A</kbd> accept</span><span><kbd>R</kbd> reject</span><span><kbd>←</kbd><kbd>→</kbd> prev / next</span>
+    <span>click: select</span><span><kbd>1</kbd>–<kbd>9</kbd> set class</span><span><kbd>0</kbd> background</span><span><kbd>X</kbd> ignore</span>
+    <span><kbd>Shift</kbd>+click: add object (SAM 3 point)</span><span><kbd>O</kbd> overlay</span><span><kbd>U</kbd> undo all edits</span>
+  </div>
+</main>
+<div id="side"><h2>Classes</h2><div id="classes"></div><div class="stat" id="stat"></div></div>
+<script>
+let items = [], classes = [], cur = -1, photo = null, maps = null, sel = null, active = null, showOverlay = true, busy = false;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const api = (u, body) => fetch(u, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {}).then(async r => { const j = r.headers.get('content-type').includes('json') ? await r.json() : r; if (!r.ok) throw new Error(j.error || r.status); return j; });
+const keyed = () => classes.filter(c => c.index >= 2);
+const colour = i => (classes.find(c => c.index === i) || {color:[0,0,0]}).color;
+function flash(t) { const m = $('msg'); m.textContent = t; m.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => m.classList.remove('show'), 1400); }
+function confColour(c) { return c < 0.4 ? 'var(--bad)' : c < 0.6 ? '#e0a83a' : 'var(--good)'; }
+const MARK = {accepted:'✓', rejected:'✕', edited:'✎'};
+
+function drawList() {
+  $('list').innerHTML = items.map((it, i) => `<div class="item ${i === cur ? 'cur' : ''}" data-i="${i}">
+    <span class="st">${MARK[it.review] || ''}</span><span class="name">${it.key}</span>
+    <span class="bar"><i style="width:${Math.round((it.confidence ?? 1) * 100)}%;background:${confColour(it.confidence ?? 1)}"></i></span>
+    <span class="conf">${(it.confidence ?? 1).toFixed(2)}</span></div>`).join('');
+  const done = items.filter(i => i.review).length;
+  $('count').textContent = `${items.length} photos, least confident first · ${done} reviewed`;
+  document.querySelectorAll('.item').forEach(e => e.onclick = () => open(+e.dataset.i));
+  const c = document.querySelector('.item.cur'); if (c) c.scrollIntoView({block:'nearest'});
+}
+function drawClasses() {
+  const rows = keyed().map((c, i) => `<div class="cls ${active === c.index ? 'active' : ''}" data-c="${c.index}"><span class="sw" style="background:rgb(${c.color})"></span>${c.name}<span class="k"><kbd>${i + 1}</kbd></span></div>`);
+  rows.push(`<div class="cls ${active === 1 ? 'active' : ''}" data-c="1"><span class="sw" style="background:#555"></span>${classes[1].name}<span class="k"><kbd>0</kbd></span></div>`);
+  rows.push(`<div class="cls ${active === 0 ? 'active' : ''}" data-c="0"><span class="sw hatch"></span>ignore<span class="k"><kbd>X</kbd></span></div>`);
+  $('classes').innerHTML = rows.join('');
+  document.querySelectorAll('.cls').forEach(e => e.onclick = () => apply(+e.dataset.c));
+}
+async function loadImg(url) { const b = await (await fetch(url, {cache:'no-store'})).blob(); return createImageBitmap(b, {colorSpaceConversion:'none', premultiplyAlpha:'none'}); }
+
+async function open(i) {
+  if (i < 0 || i >= items.length) return;
+  cur = i; sel = null; const it = items[i];
+  $('title').textContent = it.key; drawList();
+  const st = $('status'); st.textContent = it.review || 'not reviewed'; st.className = 'pill ' + (it.review || '');
+  $('cf').textContent = 'confidence ' + (it.confidence ?? 1).toFixed(2);
+  $('stat').innerHTML = `ignore ${(100 * (it.ignore || 0)).toFixed(1)} %<br>` + Object.entries(it.instances || {}).map(([k, v]) => `${k}: ${v}`).join('<br>');
+  const [p, m] = await Promise.all([loadImg('/photo/' + encodeURIComponent(it.key)), loadImg('/maps/' + encodeURIComponent(it.key))]);
+  if (cur !== i) return;
+  photo = p; cv.width = m.width; cv.height = m.height;
+  const t = new OffscreenCanvas(m.width, m.height).getContext('2d'); t.drawImage(m, 0, 0);
+  maps = t.getImageData(0, 0, m.width, m.height).data; draw();
+}
+function region(x, y) {
+  const w = cv.width, h = cv.height, at = (x, y) => (y * w + x) * 4, a = at(x, y);
+  const inst = maps[a + 1] * 256 + maps[a + 2], out = new Uint8Array(w * h);
+  if (inst) { for (let j = 0, k = 0; j < out.length; j++, k += 4) out[j] = (maps[k + 1] * 256 + maps[k + 2]) === inst; return out; }
+  const v = maps[a], stack = [y * w + x]; out[y * w + x] = 1;
+  while (stack.length) { const q = stack.pop(), qx = q % w, qy = (q - qx) / w;
+    for (const [nx, ny] of [[qx+1,qy],[qx-1,qy],[qx,qy+1],[qx,qy-1]]) { if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const n = ny * w + nx; if (!out[n] && maps[n * 4] === v) { out[n] = 1; stack.push(n); } } }
+  return out;
+}
+function draw() {
+  const w = cv.width, h = cv.height; ctx.drawImage(photo, 0, 0, w, h);
+  if (!showOverlay && !sel) return;
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  for (let j = 0, k = 0; j < w * h; j++, k += 4) {
+    const v = maps[k]; let r = d[k] * .82, g = d[k + 1] * .82, b = d[k + 2] * .82;
+    if (showOverlay) {
+      if (v >= 2) { const c = colour(v); r = r * .5 + c[0] * .5; g = g * .5 + c[1] * .5; b = b * .5 + c[2] * .5; }
+      else if (v === 0) { const s = (((j % w) + Math.floor(j / w)) >> 3) & 1 ? 230 : 110; r = r * .55 + s * .45; g = g * .55 + s * .45; b = b * .55 + s * .45; }
+    }
+    if (sel && sel[j]) { r = r * .6 + 255 * .4; g = g * .6 + 255 * .4; b = b * .6 + 255 * .4; }
+    d[k] = r; d[k + 1] = g; d[k + 2] = b;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [Math.min(cv.width - 1, Math.max(0, Math.floor((e.clientX - r.left) * cv.width / r.width))), Math.min(cv.height - 1, Math.max(0, Math.floor((e.clientY - r.top) * cv.height / r.height)))]; }
+cv.onclick = async e => {
+  if (!maps || busy) return; const [x, y] = pos(e);
+  if (e.shiftKey) {
+    if (active === null) { flash('pick a class first (1–9), then Shift+click'); return; }
+    busy = true; flash('SAM 3 is segmenting the point… (first time loads the model)');
+    try { await api(`/api/${encodeURIComponent(items[cur].key)}/edit`, {op:'point', x, y, cls:active}); await refresh('added'); } catch (err) { flash('failed: ' + err.message); }
+    busy = false; return;
+  }
+  sel = region(x, y); sel.x = x; sel.y = y; draw();
+};
+async function refresh(what) {
+  const k = cur, key = items[k].key, fresh = await api('/api/items');
+  const it = fresh.find(i => i.key === key); if (it) Object.assign(items[k], it);
+  drawList(); await open(k); flash(what);
+}
+async function apply(c) {
+  if (!sel) { active = c; drawClasses(); flash(`active class: ${c === 0 ? 'ignore' : (classes.find(x => x.index === c) || {}).name} (Shift+click to add)`); return; }
+  try { await api(`/api/${encodeURIComponent(items[cur].key)}/edit`, {op:'set', x:sel.x, y:sel.y, cls:c}); await refresh('changed'); } catch (err) { flash('failed: ' + err.message); }
+}
+async function setReview(s) { await api(`/api/${encodeURIComponent(items[cur].key)}/review`, {status:s}); items[cur].review = s; flash(s); if (cur < items.length - 1) open(cur + 1); else drawList(); }
+document.onkeydown = async e => {
+  if (e.metaKey || e.ctrlKey || !items.length) return; const k = e.key.toLowerCase();
+  if (k === 'arrowright' || k === 'j') open(cur + 1);
+  else if (k === 'arrowleft' || k === 'k') open(cur - 1);
+  else if (k === 'a') setReview('accepted');
+  else if (k === 'r') setReview('rejected');
+  else if (k === 'o') { showOverlay = !showOverlay; draw(); }
+  else if (k === 'escape') { sel = null; draw(); }
+  else if (k === 'x') apply(0);
+  else if (k === '0') apply(1);
+  else if (/^[1-9]$/.test(k) && keyed()[+k - 1]) apply(keyed()[+k - 1].index);
+  else if (k === 'u') { await api(`/api/${encodeURIComponent(items[cur].key)}/edit`, {op:'revert'}); items[cur].review = null; const c = cur; drawList(); open(c); flash('original labels restored'); }
+  else return; e.preventDefault();
+};
+Promise.all([api('/api/items'), api('/api/classes')]).then(([it, cl]) => { items = it; classes = cl; drawClasses(); open(0); });
+</script>
+</body>
+</html>
