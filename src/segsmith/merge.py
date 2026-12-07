@@ -17,6 +17,8 @@ import numpy as np
 
 from .classes import BACKGROUND, FIRST, IGNORE, ClassSpec
 
+THING_LIFT = 2.0   # scores are in (0, 1]: a thing always ranks more than 1 above stuff, beyond any tie margin
+
 
 @dataclass
 class Instance:
@@ -46,38 +48,43 @@ def dedupe(instances: list[Instance], iou=0.7) -> list[Instance]:
 
 def merge(specs: list[ClassSpec], instances: list[Instance], ade_top: np.ndarray | None, shape,
           tie_margin=0.02) -> np.ndarray:
-    """-> uint8 label map: 0 ignore, 1 background, 2+i class i."""
+    """-> uint8 label map: 0 ignore, 1 background, 2+i class i.
+    One class at a time, so memory stays at a few maps however many classes there are."""
     h, w = shape
-    n = len(specs)
-    score = np.zeros((n, h, w), np.float32)
+    by_cls: dict[int, list[Instance]] = {}
     for inst in instances:
         if inst.score >= specs[inst.cls].threshold:
-            np.maximum(score[inst.cls], np.where(inst.mask, inst.score, 0).astype(np.float32), out=score[inst.cls])
+            by_cls.setdefault(inst.cls, []).append(inst)
+    best = np.zeros((h, w), np.float32)      # highest rank per pixel
+    second = np.zeros((h, w), np.float32)
+    winner = np.zeros((h, w), np.uint8)
     rejected = np.zeros((h, w), bool)
     ade_any = np.zeros((h, w), bool)
     for i, s in enumerate(specs):
-        if s.ade20k and ade_top is not None:
+        cross = bool(s.ade20k) and ade_top is not None
+        if cross:
             agree = np.isin(ade_top, s.ade20k)
             ade_any |= agree
-            rejected |= (score[i] > 0) & ~agree
-            score[i][~agree] = 0
-    # things outrank stuff: lift thing scores above any stuff score
-    rank = score.copy()
-    for i, s in enumerate(specs):
-        if s.kind == "thing":
-            rank[i][rank[i] > 0] += 1.0
+        if i not in by_cls:
+            continue
+        score = np.zeros((h, w), np.float32)
+        for inst in by_cls[i]:
+            np.maximum(score, np.float32(inst.score), out=score, where=inst.mask)
+        if cross:
+            rejected |= (score > 0) & ~agree
+            score[~agree] = 0
+        if s.kind == "thing":                # things outrank stuff: lifted clear of any stuff score and tie margin
+            score[score > 0] += THING_LIFT
+        wins = score > best
+        second = np.where(wins, best, np.maximum(second, score))
+        winner[wins] = i
+        best = np.where(wins, score, best)
     label = np.full((h, w), IGNORE, np.uint8)
-    if n:
-        order = np.argsort(-rank, axis=0)
-        best = np.take_along_axis(rank, order[:1], 0)[0]
-        second = np.take_along_axis(rank, order[1:2], 0)[0] if n > 1 else np.zeros((h, w), np.float32)
-        claimed = best > 0
-        tie = claimed & (second > 0) & (best - second < tie_margin)
-        label[claimed & ~tie] = (order[0][claimed & ~tie] + FIRST).astype(np.uint8)
-        unclaimed = ~claimed
-    else:
-        unclaimed = np.ones((h, w), bool)
-    label[unclaimed & ~rejected & ~ade_any] = BACKGROUND
+    claimed = best > 0
+    tie = claimed & (second > 0) & (best - second < tie_margin)
+    keep = claimed & ~tie
+    label[keep] = winner[keep] + FIRST
+    label[~claimed & ~rejected & ~ade_any] = BACKGROUND
     return label
 
 
