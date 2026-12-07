@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - unreleased
+
+### Added
+- `segsmith label`: batch labelling with SAM 3 text prompts, OneFormer ADE20K cross-check, resumable runs,
+  progress with ETA, per-photo error log, CUDA / Apple MPS / CPU.
+- Custom classes from `--classes` or a YAML `--config` (prompts, synonyms, thresholds, thing/stuff, ADE20K mapping).
+- `--preset room`: floor / wall / ceiling / other with the main-wall convention.
+- Outputs: semantic PNG + `classes.json`, instance PNG + per-photo instance JSON, overlay JPG, `manifest.jsonl`,
+  COCO (RLE), YOLO segmentation, Label Studio pre-annotations, contact sheets.
+- Per-photo confidence and `segsmith review`: local, keyboard-driven review page, least confident first,
+  with class fixes and SAM 3 point prompts for missed objects.
+- `--depth`: MoGe-2 depth and normals, and the visible area of every class in m² and ft².
+- `segsmith clean`: moves duplicates, black-and-white, tiny and graphic images, and holdout near-duplicates
+  into `_rejected/` (never deletes).
+- `segsmith classes`, `segsmith check`, `segsmith export`.
