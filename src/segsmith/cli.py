@@ -24,27 +24,49 @@ EXAMPLES = """examples:
 
 
 def _classes(args):
-    from .classes import load_config, parse_classes
+    from .classes import DEFAULT_THRESHOLD, load_config, parse_classes
 
-    given = [x for x in (args.classes, args.config) if x]
+    given = [x for x in (args.classes, args.config) if x is not None]
     if args.preset and given:
         raise SystemExit("use either --preset or --classes/--config")
     if len(given) > 1:
         raise SystemExit("use either --classes or --config")
-    if args.config:
+    if args.threshold is not None and args.classes is None:
+        raise SystemExit("--threshold goes with --classes (in a YAML config use `threshold:`; the room preset has its own)")
+    if args.config is not None:
         return load_config(args.config, cross_check=not args.no_cross_check)
-    if args.classes:
-        return parse_classes(args.classes, args.threshold, cross_check=not args.no_cross_check)
+    if args.classes is not None:
+        thr = DEFAULT_THRESHOLD if args.threshold is None else args.threshold
+        return parse_classes(args.classes, thr, cross_check=not args.no_cross_check)
+    if args.no_cross_check:
+        raise SystemExit("--no-cross-check goes with --classes or --config: the room preset needs OneFormer")
     return None  # room preset
 
 
 def _size(v: str):
     if v == "full":
         return v
-    n = int(v)
+    try:
+        n = int(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"label size must be a number of pixels or 'full', not {v!r}") from None
     if n < 64:
         raise argparse.ArgumentTypeError("label size must be >= 64 or 'full'")
     return n
+
+
+def _number(kind, lo=None, hi=None, what="value"):
+    """argparse type: a number within [lo, hi], with an error that says so."""
+    def parse(v: str):
+        try:
+            n = kind(v)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{what} must be a number, not {v!r}") from None
+        if (lo is not None and n < lo) or (hi is not None and n > hi):
+            rng = f"between {lo} and {hi}" if lo is not None and hi is not None else f"at least {lo}" if lo is not None else f"at most {hi}"
+            raise argparse.ArgumentTypeError(f"{what} must be {rng}, not {v}")
+        return n
+    return parse
 
 
 def add_class_args(p):
@@ -52,25 +74,26 @@ def add_class_args(p):
     g.add_argument("--preset", choices=["room"], help="built-in class set: room = floor, wall, ceiling, other")
     g.add_argument("--classes", help='comma-separated classes, "|" adds synonyms: "sofa|couch, rug, lamp"')
     g.add_argument("--config", help="YAML file with classes, prompts, thresholds (see examples/classes.yaml)")
-    g.add_argument("--threshold", type=float, default=0.4, help="SAM 3 score threshold for --classes (default 0.4)")
+    g.add_argument("--threshold", type=_number(float, 0.01, 0.99, "threshold"), default=None,
+                   help="SAM 3 score threshold for --classes (default 0.4)")
     g.add_argument("--no-cross-check", action="store_true", help="SAM 3 alone, no OneFormer agreement check")
 
 
 def cmd_label(args):
-    from .models import AccessError, pick_device
+    from .models import pick_device
     from .pipeline import Labeler, run
 
     specs = _classes(args)
     device = pick_device(args.device)
     exports = ["coco"] + (["yolo"] if args.yolo else []) + (["labelstudio"] if args.label_studio else [])
-    lab = Labeler(specs, device, depth=args.depth, size=args.label_size, tie_margin=args.tie_margin,
+    half = args.half
+    if half and device == "cpu":
+        print("--half is for GPUs (CUDA, Apple MPS): ignored on the CPU", file=sys.stderr)
+        half = False
+    lab = Labeler(specs, device, depth=args.depth, size=args.label_size, tie_margin=args.tie_margin, half=half,
                   sam3_repo=args.sam3_model, oneformer_repo=args.oneformer_model, moge_repo=args.moge_model)
-    try:
-        s = run(args.input, args.out, lab, limit=args.limit, overwrite=args.overwrite, sheets=args.sheets,
-                exports=exports, review_below=args.review_below, quiet=args.quiet)
-    except AccessError as e:
-        print(str(e), file=sys.stderr)
-        sys.exit(2)
+    s = run(args.input, args.out, lab, limit=args.limit, overwrite=args.overwrite, sheets=args.sheets,
+            exports=exports, review_below=args.review_below, quiet=args.quiet)
     if s["this_run"]["interrupted"]:
         sys.exit(130)
 
@@ -99,7 +122,7 @@ def cmd_classes(args):
 
 
 def cmd_check(args):
-    from .models import AccessError, MoGe, OneFormer, Sam3, pick_device
+    from .models import ModelError, MoGe, OneFormer, Sam3, pick_device
 
     device = pick_device(args.device)
     import torch
@@ -112,9 +135,9 @@ def cmd_check(args):
         try:
             make()
             print(f"  {name}: ok")
-        except AccessError as e:
+        except ModelError as e:
             ok = False
-            print(f"  {name}: no access\n{e}")
+            print(f"  {name}: not available\n{e}")
         except Exception as e:  # noqa: BLE001
             ok = False
             print(f"  {name}: failed - {type(e).__name__}: {e}")
@@ -131,10 +154,10 @@ def cmd_export(args):
 
 
 def cmd_review(args):
-    from .models import SAM3_REPO
     from .review import serve
 
-    serve(args.out, port=args.port, device=args.device, open_browser=not args.no_browser, sam3_repo=args.sam3_model or SAM3_REPO)
+    serve(args.out, port=args.port, device=args.device, open_browser=not args.no_browser,
+          sam3_repo=args.sam3_model or os.environ.get("SEGSMITH_SAM3_MODEL"))
 
 
 def cmd_clean(args):
@@ -170,10 +193,15 @@ def build() -> argparse.ArgumentParser:
     p.add_argument("--sheets", action="store_true", help="contact sheets of the overlays for quick review")
     p.add_argument("--yolo", action="store_true", help="also export YOLO segmentation labels")
     p.add_argument("--label-studio", action="store_true", help="also export Label Studio pre-annotations")
-    p.add_argument("--label-size", type=_size, default=1024, help="long side of output masks in px, or 'full' (default 1024)")
-    p.add_argument("--tie-margin", type=float, default=0.02, help="score gap below which overlapping classes -> ignore")
-    p.add_argument("--review-below", type=float, default=0.6, help="confidence under which a photo goes to review")
-    p.add_argument("--limit", type=int, help="only the first N photos")
+    p.add_argument("--half", action="store_true",
+                   help="half precision (float16) for SAM 3 and OneFormer on a GPU: about half the memory, e.g. for 8 GB cards")
+    p.add_argument("--label-size", type=_size, default=1024,
+                   help="long side of the stored masks in px, never above the photo's own size, or 'full' (default 1024)")
+    p.add_argument("--tie-margin", type=_number(float, 0, 1, "tie margin"), default=0.02,
+                   help="score gap below which overlapping classes -> ignore (default 0.02)")
+    p.add_argument("--review-below", type=_number(float, 0, 1, "confidence"), default=0.6,
+                   help="confidence under which a photo goes to review (default 0.6)")
+    p.add_argument("--limit", type=_number(int, 1, None, "limit"), help="only the first N photos")
     p.add_argument("--overwrite", action="store_true", help="redo photos already labelled in --out")
     p.add_argument("--quiet", action="store_true")
     add_model_args(p)
@@ -181,18 +209,20 @@ def build() -> argparse.ArgumentParser:
 
     p = sub.add_parser("review", help="local web page to check and fix labels, least confident first")
     p.add_argument("out", help="output folder of `segsmith label`")
-    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--port", type=_number(int, 1, 65535, "port"), default=8765, help="default 8765; the next free one is used if taken")
     p.add_argument("--device", **dev)
     p.add_argument("--no-browser", action="store_true")
-    p.add_argument("--sam3-model", default=None, help="for point prompts (default: as for label)")
+    p.add_argument("--sam3-model", default=None, help="SAM 3 for point prompts (default: the one that labelled the folder)")
     p.set_defaults(fn=cmd_review)
 
     p = sub.add_parser("clean", help="move duplicates, B&W, tiny images and graphics into _rejected/ (never deletes)")
     p.add_argument("input")
     p.add_argument("--holdout", help="folder of evaluation photos: near-duplicates of them are moved out too")
     p.add_argument("--dry-run", action="store_true", help="report only, move nothing")
-    p.add_argument("--min-side", type=int, default=480)
-    p.add_argument("--dup-distance", type=int, default=10, help="max dHash distance (of 256 bits) for duplicates")
+    p.add_argument("--min-side", type=_number(int, 1, None, "min side"), default=480,
+                   help="photos with a shorter side than this many px are 'tiny' (default 480)")
+    p.add_argument("--dup-distance", type=_number(int, 0, 256, "distance"), default=10,
+                   help="max dHash distance (of 256 bits) for duplicates (default 10)")
     p.add_argument("--rooms-only", action="store_true", help="also drop photos OneFormer does not see as an indoor room")
     p.add_argument("--device", **dev)
     p.set_defaults(fn=cmd_clean)
@@ -238,7 +268,19 @@ def _quiet_libraries():
 def main(argv=None):
     _quiet_libraries()
     args = build().parse_args(argv)
+    debug = bool(os.environ.get("SEGSMITH_DEBUG"))
     try:
         args.fn(args)
-    except ValueError as e:
-        raise SystemExit(f"error: {e}") from None
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as e:  # noqa: BLE001
+        from .models import ModelError
+
+        if debug:
+            raise
+        if isinstance(e, ModelError):                     # no access, no connection: the message says what to do
+            print(str(e), file=sys.stderr)
+            sys.exit(2)
+        if isinstance(e, (ValueError, OSError)):          # bad arguments, missing or unreadable files
+            raise SystemExit(f"error: {e}") from None
+        raise
