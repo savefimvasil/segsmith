@@ -41,11 +41,26 @@ def _norm(s: str) -> str:
     return " ".join(s.lower().replace("_", " ").replace("-", " ").split())
 
 
+def _singulars(s: str) -> list[str]:
+    """Candidate singular forms, most specific first: "shelves" is in the table as it is, "vases" -> "vase",
+    "glasses" -> "glass", "benches" -> "bench", "pantries" -> "pantry"."""
+    out = []
+    if len(s) > 4 and s.endswith("ies"):
+        out.append(s[:-3] + "y")
+    if len(s) > 4 and s.endswith(("ses", "shes", "ches", "xes", "zes")):
+        out.append(s[:-2])
+    if len(s) > 3 and s.endswith("s") and not s.endswith("ss"):
+        out.append(s[:-1])
+    return out
+
+
 def _singular(s: str) -> str:
-    for suf, rep in (("ies", "y"), ("ses", "s"), ("shes", "sh"), ("ches", "ch"), ("s", "")):
-        if s.endswith(suf) and len(s) > len(suf) + 2:
-            return s[: -len(suf)] + rep
-    return s
+    """The first singular form that is an ADE20K name, else the plain one (trailing "s" dropped)."""
+    cands = _singulars(s)
+    for c in cands:
+        if index_of(c) is not None:
+            return c
+    return cands[-1] if cands else s
 
 
 def match_ade20k(words: list[str]) -> list[int]:
@@ -54,9 +69,12 @@ def match_ade20k(words: list[str]) -> list[int]:
     table = {syn: i for i in range(len(ADE20K)) for syn in synonyms(i)}
     found: list[int] = []
     for w in words:
-        for cand in (_norm(w), _singular(_norm(w))):
-            if cand in table and table[cand] not in found:
-                found.append(table[cand])
+        n = _norm(w)
+        for cand in (n, *_singulars(n)):
+            if cand in table:
+                if table[cand] not in found:
+                    found.append(table[cand])
+                break
     if not found and words:
         close = difflib.get_close_matches(_singular(_norm(words[0])), list(table), n=1, cutoff=0.9)
         if close:
@@ -89,7 +107,7 @@ def make_class(name: str, prompts=None, threshold=None, kind=None, ade20k="auto"
     name = name.strip()
     if not name:
         raise ValueError("empty class name")
-    prompts = [p.strip() for p in (prompts or [name]) if p and p.strip()]
+    prompts = list(dict.fromkeys(p.strip() for p in (prompts or []) if p and p.strip())) or [name]
     if ade20k == "auto":
         ids = match_ade20k([name, *prompts])
     elif ade20k in (None, False, "none", []):
@@ -99,7 +117,7 @@ def make_class(name: str, prompts=None, threshold=None, kind=None, ade20k="auto"
     if not cross_check:
         ids = []
     if kind is None:
-        names = {primary(i) for i in ids[:1]} | {_singular(_norm(name))}  # the direct match, not related ones
+        names = {primary(i) for i in ids[:1]} | {_norm(name), *_singulars(_norm(name))}  # the direct match, not related ones
         kind = "stuff" if names & STUFF else "thing"
     if kind not in ("thing", "stuff"):
         raise ValueError(f"{name}: kind must be 'thing' or 'stuff', not {kind!r}")
@@ -114,7 +132,11 @@ def parse_classes(text: str, threshold=DEFAULT_THRESHOLD, cross_check=True) -> l
     out = []
     for i, item in enumerate(x for x in text.split(",") if x.strip()):
         words = [w.strip() for w in item.split("|") if w.strip()]
+        if not words:
+            raise ValueError(f"empty class in {text!r}")
         out.append(make_class(words[0], words, default_threshold=threshold, cross_check=cross_check, index=i))
+    if not out:
+        raise ValueError('no classes given: use e.g. --classes "sofa|couch, rug, lamp"')
     _check_unique(out)
     return out
 
@@ -122,26 +144,38 @@ def parse_classes(text: str, threshold=DEFAULT_THRESHOLD, cross_check=True) -> l
 def load_config(path: str | Path, cross_check=True) -> list[ClassSpec]:
     import yaml
 
-    data = yaml.safe_load(Path(path).read_text())
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except OSError as e:
+        raise ValueError(f"cannot read the class config {path}: {e.strerror or e}") from e
+    except yaml.YAMLError as e:
+        raise ValueError(f"{path} is not valid YAML: {e}") from e
     if isinstance(data, list):
         data = {"classes": data}
-    if not isinstance(data, dict) or not data.get("classes"):
-        raise ValueError(f"{path}: expected a 'classes:' list")
+    if not isinstance(data, dict) or not isinstance(data.get("classes"), list) or not data["classes"]:
+        raise ValueError(f"{path}: expected a 'classes:' list (see examples/classes.yaml)")
     default = float(data.get("threshold", DEFAULT_THRESHOLD))
     out = []
     for i, c in enumerate(data["classes"]):
         if isinstance(c, str):
             c = {"name": c}
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str):
+            raise ValueError(f"{path}: class {i + 1} needs a 'name:' (got {c!r})")
         unknown = set(c) - {"name", "prompts", "threshold", "kind", "ade20k", "color"}
         if unknown:
             raise ValueError(f"{path}: unknown keys for class {c.get('name')!r}: {sorted(unknown)}")
         prompts = c.get("prompts")
         if isinstance(prompts, str):
             prompts = [prompts]
+        if prompts is not None and not (isinstance(prompts, list) and all(isinstance(q, str) for q in prompts)):
+            raise ValueError(f"{path}: prompts of {c['name']!r} must be a list of words")
         spec = make_class(c["name"], prompts, c.get("threshold"), c.get("kind"), c.get("ade20k", "auto"),
                           default, cross_check, i)
-        if c.get("color"):
-            spec.color = tuple(int(v) for v in c["color"])
+        if c.get("color") is not None:
+            col = c["color"]
+            if not (isinstance(col, list) and len(col) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in col)):
+                raise ValueError(f"{path}: color of {c['name']!r} must be [r, g, b] with values 0-255")
+            spec.color = tuple(col)
         out.append(spec)
     _check_unique(out)
     return out
@@ -155,6 +189,8 @@ def _check_unique(specs: list[ClassSpec]):
     reserved = {"ignore", "background"} & set(names)
     if reserved:
         raise ValueError(f"reserved class names: {sorted(reserved)}")
+    if not specs:
+        raise ValueError("no classes given")
     if len(specs) > 250:
         raise ValueError("at most 250 classes fit in an 8-bit label PNG")
 

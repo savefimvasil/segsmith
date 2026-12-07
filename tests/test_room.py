@@ -51,3 +51,43 @@ def test_other_only_where_nobody_says_room_surface():
     assert (L[:, :10] == 4).all()            # ceiling: both agree
     assert (L[35:, 20:] == 0).all()          # SAM 3 rug, OneFormer table -> ignore
     assert (L[:30, 15:] == 1).all()          # nobody: other
+
+
+# ---------------------------------------------------------------- carpet
+
+def test_carpet_prompt_counts_as_floor():
+    from segsmith import room
+
+    assert "carpet" in room.PROMPTS and room.OWNER["carpet"] == room.OWNER["floor"] == 0
+    assert room.SPECS[0].name == "floor" and room.SPECS[0].prompts == ["floor", "rug", "carpet"]
+    ade = np.zeros((H, W), np.uint8)
+    ade[30:, :20] = 3                        # OneFormer: floor on the left ...
+    ade[30:, 20:] = 28                       # ... rug/carpet on the right
+    sam = masks(wall=np.s_[:30, :])
+    sam["carpet"] = np.zeros((H, W), bool)
+    sam["carpet"][30:, :] = True             # SAM 3 finds it only as "carpet", not as "floor"
+    L = label_room(sam, ade, normals())
+    assert (L[30:] == 2).all()               # wall-to-wall carpet is floor, whichever of the two OneFormer says
+    assert (L[:30] == 3).all()
+
+
+def test_carpet_still_needs_oneformer_to_agree():
+    ade = np.full((H, W), 15, np.uint8)      # OneFormer: table everywhere
+    sam = masks()
+    sam["carpet"] = np.zeros((H, W), bool)
+    sam["carpet"][30:, :] = True
+    L = label_room(sam, ade, normals())
+    assert (L[30:] == 0).all() and (L[:30] == 1).all()
+
+
+def test_without_carpet_prompt_the_carpet_is_ignore():
+    # what the preset did before "carpet" was added: OneFormer sees floor, SAM 3 ("floor", "rug") nothing
+    ade = np.full((H, W), 28, np.uint8)
+    L = label_room(masks(), ade, normals())
+    assert (L == 0).all()
+
+
+def test_missing_prompts_are_tolerated():
+    ade = np.zeros((H, W), np.uint8)
+    L = label_room({"wall": np.ones((H, W), bool)}, ade, normals())
+    assert (L[:30] == 3).all()

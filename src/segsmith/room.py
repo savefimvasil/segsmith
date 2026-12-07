@@ -2,7 +2,8 @@
 
 Classes (semantic PNG): 0 ignore, 1 other, 2 floor, 3 wall, 4 ceiling.
 - A class only where SAM 3 and OneFormer (ADE20K) agree; "other" only where neither says wall/floor/ceiling.
-- Floor includes rugs and carpets.
+- Floor includes rugs and carpets: SAM 3 is asked for "floor", "rug" and "carpet" (it reads words literally,
+  and a wall-to-wall carpet is often not "floor" to it); OneFormer's floor and rug/carpet classes both count.
 - Doors, wardrobes, cabinets, windows and curtains (SAM 3) are never wall -> they end up other or ignore.
 - Wall also needs an upright surface normal (MoGe-2) and a connected piece >= 1.5 % of the frame,
   so reveals, fascias, slivers and the sides of things -> ignore.
@@ -13,7 +14,10 @@ import numpy as np
 
 from .classes import PALETTE, ClassSpec
 
-PROMPTS = ["wall", "floor", "ceiling", "door", "wardrobe", "cabinet", "window", "curtain", "rug"]
+PROMPTS = ["wall", "floor", "ceiling", "door", "wardrobe", "cabinet", "window", "curtain", "rug", "carpet"]
+FLOOR_PROMPTS = ["floor", "rug", "carpet"]
+NOT_WALL_PROMPTS = ["door", "wardrobe", "cabinet", "window", "curtain"]
+OWNER = {"floor": 0, "rug": 0, "carpet": 0, "wall": 1, "ceiling": 2}   # prompt -> position in SPECS
 THRESHOLD = 0.4
 ADE_WALL, ADE_FLOOR, ADE_RUG, ADE_CEILING = 0, 3, 28, 5
 UPRIGHT_MAX_COS = 0.35
@@ -21,7 +25,7 @@ MIN_WALL_PIECE = 0.015
 MIN_FLOOR_FOR_UP = 0.02
 
 SPECS = [
-    ClassSpec("floor", ["floor", "rug"], THRESHOLD, "stuff", [ADE_FLOOR, ADE_RUG], PALETTE[1]),
+    ClassSpec("floor", FLOOR_PROMPTS, THRESHOLD, "stuff", [ADE_FLOOR, ADE_RUG], PALETTE[1]),
     ClassSpec("wall", ["wall"], THRESHOLD, "stuff", [ADE_WALL], PALETTE[0]),
     ClassSpec("ceiling", ["ceiling"], THRESHOLD, "stuff", [ADE_CEILING], PALETTE[2]),
 ]
@@ -35,9 +39,10 @@ def label_room(sam: dict[str, np.ndarray], ade_top: np.ndarray, normal: np.ndarr
     from scipy import ndimage
 
     h, w = ade_top.shape
-    g = lambda q: sam[q]
-    things = g("door") | g("wardrobe") | g("cabinet") | g("window") | g("curtain")
-    sw, sf, sc = g("wall") & ~things, g("floor") | g("rug"), g("ceiling")
+    none = np.zeros((h, w), bool)
+    any_of = lambda qs: np.logical_or.reduce([sam.get(q, none) for q in qs])
+    things = any_of(NOT_WALL_PROMPTS)
+    sw, sf, sc = sam.get("wall", none) & ~things, any_of(FLOOR_PROMPTS), sam.get("ceiling", none)
     ow, of_, oc = ade_top == ADE_WALL, (ade_top == ADE_FLOOR) | (ade_top == ADE_RUG), ade_top == ADE_CEILING
     L = np.zeros((h, w), np.uint8)                       # ignore
     floor = sf & of_ & ~sw
