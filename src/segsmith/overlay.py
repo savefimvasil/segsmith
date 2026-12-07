@@ -103,9 +103,15 @@ def draw_legend(img: Image.Image, rows: list[dict], hatch=False, extra: dict[str
         d.text((x0 + pad + sw + gap, y), name if f.has_sup else name.replace("²", "2"), font=f, fill=(245, 245, 245, 255))
 
 
-def contact_sheets(overlay_dir: Path, out_dir: Path, per=24, cols=6, tile=(320, 240)) -> int:
-    files = sorted(Path(overlay_dir).glob("*.jpg"))
+def contact_sheets(overlay_dir: Path, out_dir: Path, per=24, cols=6, tile=(320, 240), keys: list[str] | None = None) -> int:
+    """Sheets of the overlays (all of them, or those of the given photo keys). Old sheets are replaced."""
+    if keys is None:
+        files = sorted(q for q in Path(overlay_dir).glob("*.jpg") if not q.name.startswith("."))
+    else:
+        files = [q for q in (Path(overlay_dir) / f"{k}.jpg" for k in sorted(keys)) if q.exists()]
     out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("sheet-*.jpg"):
+        old.unlink()
     f = font(12)
     n = 0
     for s in range(0, len(files), per):

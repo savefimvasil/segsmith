@@ -4,24 +4,43 @@ from PIL import Image
 
 
 class FakeSam3:
-    """Returns fixed boxes as instances: prompt -> [(score, (y0, y1, x0, x1) as fractions)]."""
+    """Returns fixed instances: prompt -> [(score, shape)], shape = a box (y0, y1, x0, x1) in fractions of the
+    frame, or a function (h, w) -> bool mask."""
 
     def __init__(self, table):
         self.table = table
+        self.calls = 0
 
     def __call__(self, image, prompts, size, threshold):
+        self.calls += 1
         h, w = size
         out = {}
         for q in prompts:
             lst = []
-            for s, (y0, y1, x0, x1) in self.table.get(q, []):
+            for s, shape in self.table.get(q, []):
                 if s < threshold:
                     continue
-                m = np.zeros((h, w), bool)
-                m[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = True
+                if callable(shape):
+                    m = shape(h, w)
+                else:
+                    y0, y1, x0, x1 = shape
+                    m = np.zeros((h, w), bool)
+                    m[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = True
                 lst.append((s, m))
             out[q] = lst
         return out
+
+
+def frame_with_window(h, w):
+    """A wall-like mask with a hole: the whole frame except a window in the middle."""
+    m = np.ones((h, w), bool)
+    m[h // 4:h // 2, w // 3:2 * w // 3] = False
+    return m
+
+
+def noise_photo(seed=0, size=(160, 120)):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(rng.integers(0, 255, (size[1], size[0], 3), np.uint8))
 
 
 class FakeOneFormer:
@@ -56,3 +75,36 @@ def photos(tmp_path):
     (d / "_rejected").mkdir()
     Image.fromarray(np.zeros((50, 50, 3), np.uint8)).save(d / "_rejected" / "skip.jpg")
     return d
+
+
+@pytest.fixture
+def custom(monkeypatch):
+    """A Labeler for "wall, sofa, mug" with fake models: a wall with a window-shaped hole, a sofa in front
+    of it, a mug (no ADE20K counterpart). -> function(size=64) -> Labeler"""
+    from segsmith.classes import parse_classes
+    from segsmith.pipeline import Labeler
+
+    monkeypatch.setattr(Labeler, "load", lambda self: None)
+
+    def make(size=64, **kw):
+        lab = Labeler(parse_classes("wall, sofa, mug"), "cpu", size=size, **kw)
+        lab.models = {
+            "sam3": FakeSam3({"wall": [(0.9, frame_with_window)], "sofa": [(0.8, (0.6, 1, 0, 0.5))],
+                              "mug": [(0.7, (0.75, 0.95, 0.7, 0.9))]}),
+            # OneFormer: sofa (23) bottom-left, wall (0) elsewhere
+            "oneformer": FakeOneFormer(lambda h, w: np.where(
+                (np.arange(h)[:, None] >= int(0.6 * h)) & (np.arange(w)[None, :] < int(0.5 * w)), 23, 0).astype(np.uint8)),
+        }
+        return lab
+
+    return make
+
+
+@pytest.fixture
+def labelled(photos, tmp_path, custom):
+    """An output folder: the `photos` fixture labelled with the `custom` fake models, all three exports."""
+    from segsmith.pipeline import run
+
+    out = tmp_path / "out"
+    run(photos, out, custom(), exports=("coco", "yolo", "labelstudio"), quiet=True)
+    return out
