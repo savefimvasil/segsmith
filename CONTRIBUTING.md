@@ -12,10 +12,12 @@ pytest                 # unit tests: CPU only, no model downloads, a few seconds
 ruff check .
 ```
 
-The end-to-end test runs the real models on a folder of your photos (needs SAM 3 access, see the README):
+The end-to-end tests run the real models on a folder of photos (they need SAM 3 access, see the README, and
+download about 4 GB the first time). They are not part of a plain `pytest` and skip themselves when the
+weights cannot be loaded:
 
 ```bash
-SEGSMITH_E2E_PHOTOS=/path/to/photos pytest -m e2e
+SEGSMITH_E2E_PHOTOS=docs/media/samples pytest -m e2e
 ```
 
 ## Guidelines

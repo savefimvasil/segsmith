@@ -2,10 +2,10 @@
 
 # segsmith
 
-**Label thousands of photos locally with text prompts. No cloud, no API keys.**
+**Label folders of photos on your own machine with text prompts.**
 
 SAM 3 finds what you name, OneFormer double-checks it, and you get masks ready for training:
-PNG, COCO, YOLO and Label Studio.
+PNG, COCO, YOLO and Label Studio. Your photos and labels never leave your computer.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -20,15 +20,23 @@ PNG, COCO, YOLO and Label Studio.
 
 ```bash
 pip install git+https://github.com/savefimvasil/segsmith
-hf auth login        # once: SAM 3 is gated, accept its licence first (see below)
+hf auth login        # once: SAM 3 is gated, get access first (see below)
 segsmith label ./photos --out ./labels --classes "sofa, rug, lamp, plant"
 ```
 
-That's it: one mask PNG, one overlay and the instances per photo in `./labels`, plus `coco.json` for the whole set.
-Run the same command again after a crash or Ctrl-C and it carries on where it stopped.
+You get one class-index PNG, one overlay and the instances per photo in `./labels`, plus `coco.json` for the
+whole set. Run the same command again after a crash or Ctrl-C and it carries on where it stopped.
 
-**First time only:** open [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3), log in and accept
-Meta's SAM License, then `hf auth login` with a *Read* token. `segsmith check` tells you if access works.
+**Before the first run**
+
+1. **Python 3.10 or newer**, and room for the models: the first run downloads about 4 GB (SAM 3 3.4 GB,
+   MoGe-2 0.4 GB, OneFormer 0.2 GB) into the Hugging Face cache.
+2. **SAM 3 access.** Open [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3), log in, fill in
+   the access form and accept Meta's SAM License. Meta grants access; it can take a while. Then make a *Read*
+   token and run `hf auth login`. `segsmith check` tells you whether access works, without labelling anything.
+3. **A GPU helps**: NVIDIA (CUDA) or Apple Silicon. A CPU works but is slow ([Speed](#speed)). On Windows, `pip`
+   installs a CPU-only PyTorch by default: install the CUDA build from [pytorch.org](https://pytorch.org/get-started/locally/) first.
+
 No GPU at hand? Try the [Colab notebook](https://colab.research.google.com/github/savefimvasil/segsmith/blob/main/notebooks/quickstart.ipynb).
 
 <img src="docs/media/terminal.gif" width="800" alt="Terminal: segsmith label runs over 10 photos with a progress bar and prints a summary">
@@ -40,16 +48,17 @@ No GPU at hand? Try the [Colab notebook](https://colab.research.google.com/githu
 - **Two models must agree.** Classes that exist in ADE20K (150 everyday classes, matched by name) are checked
   against OneFormer; where the two models disagree the pixel becomes *ignore* instead of a confident mistake.
 - **A room preset** with a strict "main wall" convention: floor, wall, ceiling, other.
-- **Built for big folders.** 1000+ photos, models loaded once, one photo in memory at a time, resumable,
-  a broken file is logged and skipped, progress bar with ETA. CUDA, Apple Silicon (MPS) and CPU.
+- **Made for folders, not single photos.** Models are loaded once, one photo is in memory at a time, a broken
+  file is logged and skipped, and a stopped run resumes: every output file is written whole or not at all.
+  CUDA, Apple Silicon (MPS) and CPU; `--half` halves the model memory on GPUs.
 - **Review the worst first.** Every photo gets a confidence score; `segsmith review` opens a local page sorted
   least-confident first, where you accept, reject or fix with the keyboard and add missed objects with one click.
-- **Measure surfaces.** `--depth` adds MoGe-2 metric depth and normals, and the visible area of every class in m²
-  and ft².
+- **Measure surfaces.** `--depth` adds MoGe-2 metric depth and normals, and an estimate of the visible area of
+  every class in m² and ft².
 - **Clean the input.** `segsmith clean` moves duplicates, black-and-white, tiny and graphic images (and anything
-  that leaks from your eval set) into `_rejected/`. It never deletes.
-- **Standard outputs:** class-index PNG, instance masks, COCO with RLE masks (CVAT imports it as COCO 1.0),
-  YOLO segmentation, Label Studio pre-annotations, contact sheets.
+  that leaks from your eval set) into `_rejected/`. It never deletes and never overwrites.
+- **Standard outputs:** class-index PNG, instance masks, COCO with RLE masks, YOLO segmentation,
+  Label Studio pre-annotations, contact sheets.
 
 ## Examples
 
@@ -92,14 +101,16 @@ segsmith label ./photos --out ./labels              # --preset room is the defau
 |---|---|---|
 | 0 | ignore | the models disagree, or a wall piece failed the main-wall checks |
 | 1 | other | everything that is not floor, main wall or ceiling |
-| 2 | floor | floor, including rugs and carpets |
+| 2 | floor | floor, including rugs and wall-to-wall carpet |
 | 3 | wall | **main walls only** |
 | 4 | ceiling | ceiling |
 
 The **main wall** convention: a wall is the room's own wall surface. Doors, wardrobes, cabinets, windows and
-curtains are *other* even when they sit flush in a wall; so are kitchen units, tub fronts and furniture. A wall
-pixel also needs an upright surface (MoGe-2 normals) and must belong to a piece of at least 1.5 % of the frame,
-so reveals, fascias, slivers and the sides of things end up *ignore*.
+curtains are never wall, even when they sit flush in one: they end up *other* or *ignore*, like kitchen units,
+tub fronts and furniture. A wall pixel also needs an upright surface (MoGe-2 normals) and must belong to a
+piece of at least 1.5 % of the frame, so reveals, fascias, slivers and the sides of things end up *ignore*.
+
+Floor is asked for as "floor", "rug" and "carpet", because SAM 3 often does not call a fitted carpet "floor".
 
 <img src="docs/media/rooms-grid.gif" width="900" alt="Nine different rooms with floor, wall and ceiling overlays">
 
@@ -114,7 +125,7 @@ segsmith label ./photos --out ./labels --depth
 Each pixel is back-projected with MoGe-2's metric depth and camera intrinsics; its footprint is corrected for
 the surface's tilt using MoGe-2's normals. The sum over a class is its **visible** area, written to
 `manifest.jsonl` (`area_m2`, `area_ft2`) and shown in the overlay legend for stuff classes. Depth, normals and
-intrinsics are saved to `depth/<photo>.npz`. Read the limits below before you trust a number.
+intrinsics are saved to `depth/<photo>.npz`. Read the [limits](#limitations) before you trust a number.
 
 ### Review the least confident photos
 
@@ -128,15 +139,17 @@ segsmith review ./labels         # opens http://127.0.0.1:8765, nothing leaves y
 |---|---|
 | `A` / `R` | accept / reject, go to the next photo |
 | `←` `→` | previous / next |
-| click | select an object (or a connected region) |
+| click | select an object (or a connected region); `Esc` clears the selection |
 | `1`–`9`, `0`, `X` | give the selection that class / background / ignore |
 | `Shift`+click | add a missed object at that point (SAM 3 point prompt, active class) |
 | `O`, `U` | overlay on/off, undo all edits of the photo |
 
-Edits are written straight to the label files (the first edit keeps a `*.orig` copy), the review status goes
-into `manifest.jsonl`, and the exports are rebuilt when you stop the server. Rejected photos are left out of
-the exports. The confidence score is `(1 - ignore share) × (1 - disagreement share) × mean SAM 3 score`
-(area-weighted); the summary after each run tells you how many photos fall under `--review-below` (0.6).
+Edits are written straight to the label files; the first edit of a photo keeps the original files in `orig/`,
+and `U` brings them back. A region you give a class becomes an instance, so it is in the exports too. The
+review status goes into `manifest.jsonl`, the exports are rebuilt when you stop the server (Ctrl-C), and
+rejected photos are left out of them. The confidence score is
+`(1 - ignore share) × (1 - disagreement share) × mean SAM 3 score` (area-weighted); the summary after each run
+tells you how many photos fall under `--review-below` (0.6).
 
 ### Clean a folder first
 
@@ -145,10 +158,11 @@ segsmith clean ./photos --holdout ./eval-photos --dry-run    # see what would mo
 segsmith clean ./photos --holdout ./eval-photos              # move it into ./photos/_rejected/<reason>/
 ```
 
-Duplicates (perceptual hash, the largest copy is kept), black-and-white and sepia, tiny images, screenshots and
-drawings (mostly flat colour), and near-copies of your holdout photos. `--rooms-only` also drops photos where
-OneFormer sees no floor and wall. Renders (CGI) are not detected. Reasons are in `_rejected/report.jsonl`;
-`segsmith label` skips folders that start with `_`.
+It moves out duplicates (perceptual hash; the largest copy is kept), black-and-white photos, tiny images,
+screenshots and drawings (mostly flat colour), files that do not open, and near-copies of your holdout photos.
+`--rooms-only` also drops photos where OneFormer sees no floor and wall, or mostly outdoors or people. Sepia or toned prints and renders
+(CGI) are not detected. Reasons are in `_rejected/report.jsonl`; `segsmith label` skips folders that start
+with `_`.
 
 ## Output formats
 
@@ -160,30 +174,81 @@ labels/
   instances/<photo>.json  the instances: class, SAM 3 score, area, bbox, COCO RLE mask
   overlays/<photo>.jpg    colour overlay with legend, for eyeballing
   depth/<photo>.npz       with --depth: depth (m), normals, intrinsics
-  manifest.jsonl          one line per photo: size, class shares, instance counts, confidence, timings, areas
-  coco.json               COCO instances with RLE masks (also "COCO 1.0" in CVAT)
-  yolo/                   with --yolo: YOLO segmentation polygons + data.yaml
+  manifest.jsonl          one line per finished photo: size, class shares, instance counts, confidence, timings, areas
+  coco.json               COCO instances, RLE masks
+  yolo/                   with --yolo: labels/ (polygons), images/ (links to your photos), data.yaml
   labelstudio/            with --label-studio: tasks.json pre-annotations + config.xml
   sheets/                 with --sheets: contact sheets of the overlays
+  orig/                   label files as they were before you edited them in review
   errors.jsonl, summary.json
 ```
 
-Masks are made at `--label-size` (default 1024 px on the long side; `full` = the photo's own size). COCO `width`
-and `height` are the mask size; the photo's own size is in `original_width` / `original_height`.
-`segsmith export ./labels --format coco,yolo,labelstudio` rebuilds the exports, e.g. after review.
+`<photo>` is the file's path below the photo folder with `/` written as `__` and the extension dropped
+(`kitchen/a.jpg` → `kitchen__a`), so the same file name in two subfolders is two photos.
+
+The PNGs are stored at `--label-size`: 1024 px on the long side by default, never larger than the photo,
+`full` for the photo's own size. **The exports are in the photo's own coordinates** whatever the label size:
+`coco.json` has `width`/`height` and masks at the photo's size, YOLO and Label Studio use fractions.
+`segsmith export ./labels --format coco,yolo,labelstudio` rebuilds them, e.g. after review.
+
+```python
+from pycocotools.coco import COCO
+
+coco = COCO("labels/coco.json")
+ann = coco.loadAnns(coco.getAnnIds())[0]
+mask = coco.annToMask(ann)       # same size as the photo; file_name is its path below the photo folder
+```
+
+- **YOLO (Ultralytics):** `yolo segment train data=labels/yolo/data.yaml model=yolo11n-seg.pt`. `train` and
+  `val` both point at `images/`: split it before you train for real. Each connected piece of a mask is one
+  polygon line, and a hole stays a hole (the outline is joined to it by a zero-width cut, as YOLO polygons
+  cannot have holes). `images/` links to your photos where they are now; `segsmith export` rebuilds the links.
+- **Label Studio:** paste `labelstudio/config.xml` as the labelling interface and import `labelstudio/tasks.json`.
+  The tasks point at your photos through Label Studio's local file serving: start it with
+  `LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true` and `LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT=` the folder that
+  *contains* your photo folder, and add the photo folder as a *Local files* source storage.
+- **CVAT:** `coco.json` is plain COCO with RLE masks, which CVAT lists as "COCO 1.0". We have not tested the
+  import ourselves.
+- **Semantic segmentation:** `labels/<photo>.png` is at the label size; resize it to the photo with
+  nearest-neighbour, or label with `--label-size full`.
+
+Photos with an EXIF rotation are labelled upright, the way viewers show them. OpenCV, Ultralytics and browsers
+rotate them too; `PIL.Image.open` does not (use `ImageOps.exif_transpose`).
+
+`classes.json`, `manifest.jsonl` and `errors.jsonl` contain the full paths of your photos. Remove them, or
+edit the paths, before you publish an output folder.
 
 ## Speed
 
-Measured on 30 room photos (about 1024 px), models already downloaded, one run at a time:
+Measured on the same 10 room photos (about 1024 px), models already downloaded, one run at a time, on an
+Apple M4 with 16 GB. Runs vary by about ±10 %.
 
 | device | job | s / photo | 1000 photos | peak memory |
 |---|---|---|---|---|
-| Apple M4, 16 GB (MPS) | room preset (SAM 3 + OneFormer + MoGe-2) | 6.5 | ~1.8 h | 9.3 GB unified |
-| Apple M4, 16 GB (MPS) | 6 custom classes (SAM 3 + OneFormer) | 4.7 | ~1.3 h | 7.8 GB unified |
-| Apple M4, 16 GB (CPU only, 3 photos) | room preset | 23.6 | ~6.6 h | 5.9 GB RAM |
+| MPS | room preset (SAM 3 + OneFormer + MoGe-2) | 7.6 | ~2.1 h | 9.2 GB |
+| MPS, `--half` | room preset | 6.9 | ~1.9 h | 6.1 GB |
+| MPS | 6 custom classes (SAM 3 + OneFormer) | 6.2 | ~1.7 h | 8.6 GB |
+| MPS, `--half` | 6 custom classes | 4.5 | ~1.2 h | 4.9 GB |
+| CPU only (3 photos) | room preset | 34 | ~10 h | 5.6 GB |
 
-SAM 3 takes most of the time (one pass for the image, then a light pass per prompt), so time grows slowly
-with the number of prompts. No CUDA numbers yet: contributions welcome.
+Peak memory is the process's peak footprint (unified memory: RAM and GPU together). SAM 3 takes most of the
+time (one pass for the image, then a light pass per prompt), so time grows slowly with the number of prompts.
+
+**`--half`** runs SAM 3 and OneFormer in half precision (float16; MoGe-2 stays in full precision). What it
+did on the photos above, against full precision:
+
+- **Memory:** 3 to 3.7 GB less. The GPU's part of the peak went from 8.4 to 4.5 GB (room preset) and from
+  8.0 to 3.3 GB (custom classes), so an 8 GB card should have room; we could only measure this on a Mac.
+- **Room preset:** the same label on 99.9 % of the pixels, per-class IoU 0.998 or better (0.991 for *ignore*),
+  the same 64 instances. About 10 % faster, which is inside the run-to-run noise.
+- **Custom classes:** the same label on 98.9 % of the pixels and about 30 % faster. Nine photos changed by
+  less than 1 %; on the tenth a detection close to the threshold went the other way and a tenth of that photo
+  turned from *background* into *ignore*.
+
+The labels are close but not identical, so `--half` is off by default. Turn it on when memory is tight.
+
+**We have no CUDA numbers.** The code paths for NVIDIA GPUs, including `--half`, are the standard PyTorch
+ones but were not run by us; neither was Windows. Reports and numbers are welcome.
 
 ## How it works
 
@@ -213,53 +278,65 @@ only where neither model sees a room surface. `--no-cross-check` turns OneFormer
 
 ## Model licences
 
-segsmith's code is MIT. **It does not include any model weights**: on first use they are downloaded from
-the official repositories, under their owners' terms, which you accept yourself. Details in
+segsmith's code is MIT. **It does not include any model weights**: on first use they are downloaded from the
+repositories below, under their owners' terms, which you accept yourself. What follows is our reading, to help
+you find the terms; it is not legal advice. Read the originals. More in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 - **SAM 3** ([facebook/sam3](https://huggingface.co/facebook/sam3)), Meta, under the
-  [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE). You must accept it on Hugging Face
-  and use your own token. Read it in full; among other things it prohibits use for military, warfare, weapons,
-  nuclear or espionage purposes and reverse engineering, and asks that research publications using SAM
-  materials acknowledge them.
-- **MoGe-2** ([Ruicheng/moge-2-vitb-normal](https://huggingface.co/Ruicheng/moge-2-vitb-normal)), Microsoft,
-  MIT; its DINOv2 backbone parts are Apache-2.0. segsmith includes a trimmed copy of MoGe's inference code
-  (MIT, `src/segsmith/_vendor/moge`).
+  [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE). You request access on Hugging Face
+  and use your own token. Among its terms: use must comply with the law and with trade controls, and the
+  materials may not be used for activities subject to ITAR or for end uses that trade controls prohibit, where
+  the licence names military or warfare purposes, nuclear industries or applications, espionage, and the
+  development or use of guns or illegal weapons; no reverse engineering; research you publish with the SAM
+  materials must acknowledge them; passing the SAM materials on is allowed only under the same licence.
+- **MoGe-2** ([Ruicheng/moge-2-vitb-normal](https://huggingface.co/Ruicheng/moge-2-vitb-normal), the checkpoint
+  the [MoGe repository](https://github.com/microsoft/MoGe) points to): tagged MIT. segsmith includes a trimmed
+  copy of MoGe's inference code (MIT, Microsoft; its DINOv2 parts are Apache-2.0, Meta) in
+  `src/segsmith/_vendor/moge`.
 - **OneFormer ADE20K** ([shi-labs/oneformer_ade20k_swin_tiny](https://huggingface.co/shi-labs/oneformer_ade20k_swin_tiny)):
-  the weights are tagged MIT, but they were trained on ADE20K, whose images are provided for non-commercial
-  research and educational use. Whether that matters for your use is your call; `--no-cross-check` runs
-  custom classes without OneFormer (the room preset needs it).
+  the weights are tagged MIT. They were trained on ADE20K, whose
+  [terms of use](https://ade20k.csail.mit.edu/terms/) offer the images for non-commercial research and
+  educational purposes and say nothing about trained models. Whether that matters for your use is your call;
+  `--no-cross-check` runs custom classes without OneFormer (the room preset needs it).
 
-The labels you produce are yours, but they are model outputs: check them before you rely on them.
+The labels are model outputs. Check them before you rely on them, and check that the terms above and the
+rights in your photos allow what you plan to do with them.
 
 ## Limitations
 
 - **Pseudo-labels, not ground truth.** Expect mistakes on unusual objects, reflections, glass, clutter, and
   classes SAM 3 reads differently from you (for example, "door" also finds cabinet doors). Use the review page.
-- **The room preset prompts for "floor" and "rug"** (the recipe it was validated with), so wall-to-wall carpet
-  can end up *ignore*; fix those photos in review (`1`, then Shift+click the carpet) or use custom classes with
-  `floor|carpet`.
-- **Strict by design:** the cross-check turns disagreement into *ignore*. That costs coverage (about 10 % of
-  pixels on typical room photos) but keeps wrong labels out. Train with ignore as "don't care".
+- **Strict by design:** the cross-check turns disagreement into *ignore*. That costs coverage (10–15 % of the
+  pixels on our sample rooms) but keeps wrong labels out. Train with ignore as "don't care".
 - **ADE20K matching is by name.** "lamp" also accepts ADE20K's light, chandelier and sconce; check
   `segsmith classes` and override `ade20k:` in YAML when the mapping is not what you mean.
 - **Areas are estimates.** A single photo has no true scale: MoGe-2 predicts metric depth, and its scale error
   (often several percent, sometimes much more for unusual lenses, close-ups or photos of photos) is **squared**
   in an area. Only visible surface is counted: whatever furniture hides is missing, and surfaces seen almost
   edge-on are capped. We have not validated the areas against measured rooms; treat them as a rough guide.
-- **Memory:** SAM 3 runs in full precision; plan on ~8–10 GB (unified memory on Macs, VRAM + RAM on GPUs).
-- `clean` heuristics are simple: it will miss some screenshots and all photo-realistic renders.
+- **Tested small.** We have run it on tens of photos on an Apple M4, not on thousands, and not on CUDA or
+  Windows (see [Speed](#speed)).
+- **Memory:** about 9.2 GB in full precision on a Mac, about 6.1 GB with `--half`.
+  `--label-size full` on very large photos needs more.
+- **File types:** JPEG, PNG, WebP, BMP, TIFF and AVIF. HEIC/HEIF photos (iPhone) need
+  `pip install pillow-heif`; without it they are skipped with a notice. RAW files are not read.
+- `clean` heuristics are simple: it will miss some screenshots, sepia prints and all photo-realistic renders.
 
 ## FAQ
 
-**Does anything leave my machine?** Only the model downloads from Hugging Face on first run. Photos, labels
-and the review page stay local.
+**Does anything leave my machine?** No photos or labels. The only network use is the model download from
+Hugging Face on the first run. The review page is served on 127.0.0.1 and answers only to your own browser.
 
-**Can I use it offline?** Yes, after the first download (or point `--sam3-model`, `--oneformer-model`,
-`--moge-model`, or the `SEGSMITH_SAM3_MODEL` etc. environment variables, at local copies of the official weights).
+**Can I use it offline?** Yes, after the first download. To use copies of the official weights kept elsewhere,
+point `--sam3-model`, `--oneformer-model`, `--moge-model` (or the `SEGSMITH_SAM3_MODEL`,
+`SEGSMITH_ONEFORMER_MODEL`, `SEGSMITH_MOGE_MODEL` environment variables) at the folders.
 
-**"SAM 3 weights are gated"?** Accept the licence on [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3)
-with the same account, then `hf auth login`. Approval can take a while.
+**"SAM 3 weights are gated"?** Request access on [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3)
+with the same account, wait until it is granted, then `hf auth login`.
+
+**It stopped with "out of memory".** Try `--half`, close other programs that use the GPU, or use a smaller
+`--label-size`. `--device cpu` always works, slowly.
 
 **Can I label things that aren't in rooms?** Yes. The room preset is one example; custom classes work on any
 photo. Classes without an ADE20K counterpart run on SAM 3 alone.
@@ -268,7 +345,10 @@ photo. Classes without an ADE20K counterpart run on SAM 3 alone.
 from training losses; or fix them in `segsmith review`.
 
 **Can I change the output resolution?** `--label-size 512` for smaller masks, `--label-size full` for the
-photo's own size (more memory per photo).
+photo's own size (more memory per photo). The exports are in photo coordinates either way.
+
+**I moved my photos.** Label them again from the new place with the same `--out`: finished photos are not
+redone, and review and the exports find them again.
 
 ## Contributing
 

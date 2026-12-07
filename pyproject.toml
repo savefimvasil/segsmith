@@ -24,7 +24,7 @@ dependencies = [
   "torch>=2.4",
   "torchvision>=0.19",
   "transformers>=5.0",
-  "huggingface_hub>=0.30",
+  "huggingface_hub>=0.34",
   "numpy>=1.24",
   "pillow>=10.1",
   "scipy>=1.10",
@@ -35,6 +35,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "pycocotools>=2.0.8"]
+heic = ["pillow-heif>=0.16"]
 
 [project.scripts]
 segsmith = "segsmith.cli:main"
@@ -53,6 +54,7 @@ exclude = ["docs/media", "tests/data", ".github"]
 testpaths = ["tests"]
 markers = ["e2e: runs the real models on photos in $SEGSMITH_E2E_PHOTOS (slow, downloads weights)"]
 addopts = "-m 'not e2e'"
+filterwarnings = ["ignore::DeprecationWarning:pycocotools.*"]
 
 [tool.ruff]
 line-length = 140
