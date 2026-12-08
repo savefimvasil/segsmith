@@ -220,14 +220,14 @@ class Store:
         """SAM 3 point prompt (the interactive 'tracker' head) at (x, y) in label pixels -> bool mask."""
         import torch
 
-        from .models import _load_error, _transformers, pick_device
+        from .models import _load_error, _transformers, local_or_repo, pick_device
 
         if self.tracker is None:
             model_cls, proc_cls = _transformers("Sam3TrackerModel", "Sam3TrackerProcessor")
             dev = pick_device(self.device)
+            repo = local_or_repo(self.sam3_repo)
             try:
-                self.tracker = (proc_cls.from_pretrained(self.sam3_repo),
-                                model_cls.from_pretrained(self.sam3_repo).eval().to(dev), dev)
+                self.tracker = (proc_cls.from_pretrained(repo), model_cls.from_pretrained(repo).eval().to(dev), dev)
             except Exception as e:  # noqa: BLE001
                 err = _load_error("SAM 3", self.sam3_repo, "--sam3-model", e)
                 if err is e:

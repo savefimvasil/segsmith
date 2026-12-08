@@ -314,6 +314,11 @@ class Labeler:
             if name not in self.models:
                 self.models[name] = make[name]()
 
+    def unload(self):
+        """Drop the models and give their GPU memory back, e.g. before another Labeler is used in the same process."""
+        self.models.clear()
+        _free(self.device)
+
     def __call__(self, path: Path) -> Result:
         t = {}
         t0 = time.perf_counter()

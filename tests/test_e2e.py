@@ -22,11 +22,13 @@ def _run(tmp_path, name, specs, depth=False, half=False, limit=LIMIT):
     from segsmith.pipeline import Labeler, run
 
     out = tmp_path / name
+    lab = Labeler(specs, pick_device("auto"), depth=depth, half=half)
     try:
-        s = run(PHOTOS, out, Labeler(specs, pick_device("auto"), depth=depth, half=half), limit=limit,
-                exports=("coco", "yolo", "labelstudio"), quiet=True)
+        s = run(PHOTOS, out, lab, limit=limit, exports=("coco", "yolo", "labelstudio"), quiet=True)
     except ModelError as e:
         pytest.skip(f"model weights not available: {' '.join(str(e).split())[:200]}")
+    finally:
+        lab.unload()                # one set of models in memory at a time: these tests must fit a 16 GB Mac
     assert s["this_run"]["failed"] == 0
     rows = [json.loads(line) for line in (out / "manifest.jsonl").read_text().splitlines()]
     assert rows and all((out / "labels" / f"{r['key']}.png").exists() for r in rows)
@@ -98,6 +100,8 @@ def test_review_point_prompt(tmp_path):
         st.edit(key, {"op": "point", "x": w // 2, "y": int(h * 0.9), "cls": 2})
     except ModelError as e:
         pytest.skip(f"model weights not available: {' '.join(str(e).split())[:200]}")
+    finally:
+        st.tracker = None
     lab2 = np.array(Image.open(out / "labels" / f"{key}.png"))
     assert lab2[int(h * 0.9), w // 2] == 2 and (lab2 != lab).sum() > 50
     anns = json.loads((out / "instances" / f"{key}.json").read_text())["annotations"]

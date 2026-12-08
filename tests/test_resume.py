@@ -270,3 +270,10 @@ def test_a_folder_where_nothing_was_labelled_can_be_reused(photos, tmp_path, cus
     assert json.loads((out / "classes.json").read_text())["preset"] == "room"
     s = run(photos, out, custom(), quiet=True)                     # other classes, same --out: fine
     assert s["this_run"]["done"] == 3
+
+
+def test_unload_drops_the_models(custom):
+    lab = custom()
+    assert lab.models
+    lab.unload()
+    assert lab.models == {}

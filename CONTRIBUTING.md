@@ -13,8 +13,8 @@ ruff check .
 ```
 
 The end-to-end tests run the real models on a folder of photos (they need SAM 3 access, see the README, and
-download about 4 GB the first time). They are not part of a plain `pytest` and skip themselves when the
-weights cannot be loaded:
+download about 4 GB the first time). They are not part of a plain `pytest`, skip themselves when the
+weights cannot be loaded, and keep one set of models in memory at a time (about 9 GB at the peak on a Mac):
 
 ```bash
 SEGSMITH_E2E_PHOTOS=docs/media/samples pytest -m e2e
