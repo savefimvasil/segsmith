@@ -36,6 +36,7 @@ whole set. Run the same command again after a crash or Ctrl-C and it carries on 
    token and run `hf auth login`. `segsmith check` tells you whether access works, without labelling anything.
 3. **A GPU helps**: NVIDIA (CUDA) or Apple Silicon. A CPU works but is slow ([Speed](#speed)). On Windows, `pip`
    installs a CPU-only PyTorch by default: install the CUDA build from [pytorch.org](https://pytorch.org/get-started/locally/) first.
+   If an install from the PyTorch index fails on Python 3.10, upgrade pip first (`python -m pip install -U pip`).
 
 No GPU at hand? Try the [Colab notebook](https://colab.research.google.com/github/savefimvasil/segsmith/blob/main/notebooks/quickstart.ipynb).
 
