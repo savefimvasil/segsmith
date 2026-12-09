@@ -88,6 +88,46 @@ def merge(specs: list[ClassSpec], instances: list[Instance], ade_top: np.ndarray
     return label
 
 
+def tidy(label: np.ndarray, min_piece: int, max_hole: int, keep=()) -> np.ndarray:
+    """Size rule, applied to the finished map (a new array is returned):
+    1. A connected piece of a surface label (stuff classes and background; not the labels in `keep`, i.e.
+       things, which may be small and whole) smaller than `min_piece` px becomes ignore: surface specks that
+       small agree with careful hand labels about as often as a coin flip.
+    2. Then a connected piece of ignore smaller than `max_hole` px that does not touch the frame's edge and is
+       enclosed by a single label takes that label: a pin-prick of disagreement inside one surface.
+    Pieces are 8-connected, so a thin diagonal line counts as one piece."""
+    from scipy import ndimage
+
+    out = label.copy()
+    eight = np.ones((3, 3), bool)
+    if min_piece > 1:
+        for v in np.unique(label):
+            if v == IGNORE or v in keep:
+                continue
+            cc, n = ndimage.label(label == v, eight)
+            if n:
+                small = np.bincount(cc.ravel())[1:] < min_piece
+                if small.any():
+                    out[np.concatenate([[False], small])[cc]] = IGNORE
+    if max_hole > 0:
+        h, w = out.shape
+        cc, n = ndimage.label(out == IGNORE, eight)
+        sizes = np.bincount(cc.ravel())
+        for i, sl in enumerate(ndimage.find_objects(cc), 1):
+            if sl is None or sizes[i] >= max_hole:
+                continue
+            ys, xs = sl
+            if ys.start == 0 or xs.start == 0 or ys.stop == h or xs.stop == w:
+                continue                                    # an edge piece is not enclosed
+            win = (slice(ys.start - 1, ys.stop + 1), slice(xs.start - 1, xs.stop + 1))
+            hole = cc[win] == i
+            ring = ndimage.binary_dilation(hole, eight) & ~hole
+            around = np.unique(out[win][ring])
+            if len(around) == 1 and around[0] != IGNORE:
+                out[win][hole] = around[0]
+    return out
+
+
 def final_instances(instances: list[Instance], label: np.ndarray, specs: list[ClassSpec], min_area: int):
     """Instances clipped to their class in the final map, made disjoint (higher score first), small ones dropped.
     -> list of (class position, score, mask)."""

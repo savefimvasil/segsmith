@@ -91,7 +91,7 @@ def cmd_label(args):
         print("--half is for GPUs (CUDA, Apple MPS): ignored on the CPU", file=sys.stderr)
         half = False
     lab = Labeler(specs, device, depth=args.depth, size=args.label_size, tie_margin=args.tie_margin, half=half,
-                  sam3_repo=args.sam3_model, oneformer_repo=args.oneformer_model, moge_repo=args.moge_model)
+                  tidy=not args.no_tidy, sam3_repo=args.sam3_model, oneformer_repo=args.oneformer_model, moge_repo=args.moge_model)
     s = run(args.input, args.out, lab, limit=args.limit, overwrite=args.overwrite, sheets=args.sheets,
             exports=exports, review_below=args.review_below, quiet=args.quiet)
     if s["this_run"]["interrupted"]:
@@ -199,6 +199,8 @@ def build() -> argparse.ArgumentParser:
                    help="long side of the stored masks in px, never above the photo's own size, or 'full' (default 1024)")
     p.add_argument("--tie-margin", type=_number(float, 0, 1, "tie margin"), default=0.02,
                    help="score gap below which overlapping classes -> ignore (default 0.02)")
+    p.add_argument("--no-tidy", action="store_true",
+                   help="keep surface specks and pin-prick ignore holes (the size rule is on by default)")
     p.add_argument("--review-below", type=_number(float, 0, 1, "confidence"), default=0.6,
                    help="confidence under which a photo goes to review (default 0.6)")
     p.add_argument("--limit", type=_number(int, 1, None, "limit"), help="only the first N photos")

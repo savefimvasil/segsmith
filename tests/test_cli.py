@@ -164,7 +164,8 @@ def test_label_export_and_exit_codes(folder, tmp_path, custom, capsys, monkeypat
     assert "Done: 1 labelled" in err and "coco.json (1 images" in err and "yolo/" in err
     for f in ("coco.json", "yolo/data.yaml", "labelstudio/tasks.json", "sheets/sheet-000.jpg", "summary.json"):
         assert (out / f).exists(), f
-    assert json.loads((out / "classes.json").read_text())["half"] is False
+    run_info = json.loads((out / "classes.json").read_text())
+    assert run_info["half"] is False and run_info["tidy"] is True and made["labeler"].tidy is True
     main(["export", str(out), "--format", "coco, yolo"])
     assert "coco.json (1 images" in capsys.readouterr().out
     assert "unknown export format" in fails(["export", str(out), "--format", "pascal"], capsys)
@@ -179,6 +180,9 @@ def test_label_export_and_exit_codes(folder, tmp_path, custom, capsys, monkeypat
         main(["label", str(folder), "--out", str(out), "--classes", "wall, sofa, mug", "--device", "cpu", "--label-size", "64"])
     assert e.value.code == 130
     assert "run the same command to continue" in capsys.readouterr().err
+    with pytest.raises(SystemExit):                    # still interrupted: only the option is checked here
+        main(["label", str(folder), "--out", str(tmp_path / "o2"), "--classes", "sofa", "--device", "cpu", "--no-tidy"])
+    assert made["labeler"].tidy is False
 
 
 def test_model_errors_are_one_message_and_exit_2(folder, tmp_path, capsys, monkeypatch):

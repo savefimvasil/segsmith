@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from . import __version__, room
 from .classes import FIRST, IGNORE, ClassSpec, table
-from .merge import Instance, dedupe, final_instances, merge
+from .merge import Instance, dedupe, final_instances, merge, tidy
 from .models import MOGE_REPO, ONEFORMER_REPO, SAM3_REPO
 
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -26,6 +26,8 @@ WORK = 1024          # long side the models see
 MIN_SIDE = 32        # smaller images are skipped as broken
 MAX_PIXELS = 500_000_000  # larger images are skipped (a 200 MP phone photo is fine, a gigapixel scan is not)
 MIN_INSTANCE = 0.0005  # instances under this share of the frame are dropped
+MIN_PIECE = 0.0005     # size rule: pieces of a label under this share of the frame -> ignore ...
+MAX_HOLE = 0.0002      # ... and enclosed ignore holes under this share take the label around them
 ABORT_AFTER = 3      # a run stops when its first photos all fail inside the models
 
 
@@ -276,6 +278,7 @@ class Labeler:
     size: object = 1024
     tie_margin: float = 0.02
     half: bool = False                     # half precision for SAM 3 and OneFormer (GPU only)
+    tidy: bool = True                      # the size rule (merge.tidy): specks -> ignore, pin-prick holes filled
     sam3_repo: str = SAM3_REPO
     oneformer_repo: str = ONEFORMER_REPO
     moge_repo: str = MOGE_REPO
@@ -375,6 +378,9 @@ class Labeler:
             for inst in insts:
                 if inst.score >= specs[inst.cls].threshold:
                     claimed |= inst.mask
+        if self.tidy:
+            things = () if self.preset else {FIRST + i for i, s in enumerate(specs) if s.kind == "thing"}
+            lab = tidy(lab, max(2, round(MIN_PIECE * h * w)), round(MAX_HOLE * h * w), things)
         final = final_instances(insts, lab, specs, max(4, int(MIN_INSTANCE * h * w)))
         t["merge"] = time.perf_counter() - t0
 
@@ -419,7 +425,7 @@ class Output:
         inp = Path(os.path.abspath(inp))
         self.root = Path(os.path.abspath(root)) if root is not None else (inp if inp.is_dir() else inp.parent)
         run = {"tool": "segsmith", "version": __version__, "preset": "room" if labeler.preset else None,
-               "label_size": labeler.size, "tie_margin": labeler.tie_margin, "half": bool(labeler.half),
+               "label_size": labeler.size, "tie_margin": labeler.tie_margin, "tidy": labeler.tidy, "half": bool(labeler.half),
                "input": str(inp), "root": str(self.root),
                "models": {"sam3": labeler.sam3_repo, "oneformer": labeler.oneformer_repo if "oneformer" in labeler.needs() else None,
                           "moge": labeler.moge_repo if "moge" in labeler.needs() else None},

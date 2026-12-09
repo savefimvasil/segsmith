@@ -206,3 +206,111 @@ def test_many_classes_stay_cheap():
     tracemalloc.stop()
     assert peak < 20e6
     assert lab[0, 0] == 2 and lab[230, 0] == 201
+
+
+# ---------------------------------------------------------------- size rule (tidy)
+
+def _pieces(mask):
+    """8-connected pieces of a bool mask, found the slow way: [(set of (y, x))]."""
+    h, w = mask.shape
+    seen, out = set(), []
+    for y in range(h):
+        for x in range(w):
+            if mask[y, x] and (y, x) not in seen:
+                piece, todo = set(), [(y, x)]
+                seen.add((y, x))
+                while todo:
+                    cy, cx = todo.pop()
+                    piece.add((cy, cx))
+                    for dy in (-1, 0, 1):
+                        for dx in (-1, 0, 1):
+                            ny, nx = cy + dy, cx + dx
+                            if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and (ny, nx) not in seen:
+                                seen.add((ny, nx))
+                                todo.append((ny, nx))
+                out.append(piece)
+    return out
+
+
+def reference_tidy(label, min_piece, max_hole, keep=()):
+    out = label.copy()
+    h, w = label.shape
+    for v in np.unique(label):
+        if v == IGNORE or v in keep:
+            continue
+        for piece in _pieces(label == v):
+            if len(piece) < min_piece:
+                for p in piece:
+                    out[p] = IGNORE
+    filled = out.copy()
+    for piece in _pieces(out == IGNORE):
+        if len(piece) >= max_hole or any(y in (0, h - 1) or x in (0, w - 1) for y, x in piece):
+            continue
+        around = {int(out[y + dy, x + dx]) for y, x in piece for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                  if (y + dy, x + dx) not in piece}
+        if len(around) == 1 and IGNORE not in around:
+            v = around.pop()
+            for p in piece:
+                filled[p] = v
+    return filled
+
+
+def test_tidy_matches_reference_on_random_scenes():
+    from segsmith.merge import tidy
+
+    rng = np.random.default_rng(11)
+    for trial in range(80):
+        h, w = int(rng.integers(6, 20)), int(rng.integers(6, 20))
+        lab = np.full((h, w), int(rng.integers(1, 4)), np.uint8)
+        for _ in range(int(rng.integers(1, 14))):        # boxes and single pixels of other labels and ignore
+            y0, x0 = int(rng.integers(0, h)), int(rng.integers(0, w))
+            lab[y0:y0 + int(rng.integers(1, 5)), x0:x0 + int(rng.integers(1, 5))] = int(rng.integers(0, 5))
+        noise = rng.random((h, w)) < 0.05
+        lab[noise] = rng.integers(0, 5, int(noise.sum()))
+        min_piece, max_hole = int(rng.integers(1, 8)), int(rng.integers(0, 10))
+        keep = {4} if trial % 2 else ()
+        got = tidy(lab, min_piece, max_hole, keep)
+        assert (got == reference_tidy(lab, min_piece, max_hole, keep)).all(), trial
+        assert got.dtype == np.uint8
+
+
+def test_tidy_speck_becomes_ignore_hole_takes_the_surface():
+    from segsmith.merge import tidy
+
+    lab = np.full((12, 12), 3, np.uint8)
+    lab[2, 2] = 4                       # a one-pixel speck of another surface inside a wall
+    lab[6:8, 6:8] = IGNORE              # a 4 px hole of disagreement inside the wall
+    out = tidy(lab, min_piece=3, max_hole=5)
+    assert (out == 3).all()             # speck -> ignore -> an enclosed 1 px hole -> wall again
+    out = tidy(lab, min_piece=3, max_hole=4)
+    assert out[2, 2] == 3 and (out[6:8, 6:8] == IGNORE).all()    # the 4 px hole is not under 4 px
+
+
+def test_tidy_keeps_things_and_big_pieces():
+    from segsmith.merge import tidy
+
+    lab = np.full((10, 10), 2, np.uint8)
+    lab[4, 4] = 5                        # a small thing: kept when its label is in keep
+    assert tidy(lab, 4, 0, keep={5})[4, 4] == 5
+    assert tidy(lab, 4, 0)[4, 4] == IGNORE
+    assert (tidy(lab, 4, 0)[lab == 2] == 2).all()
+
+
+def test_tidy_hole_at_the_edge_or_between_two_labels_stays_ignore():
+    from segsmith.merge import tidy
+
+    lab = np.full((10, 10), 2, np.uint8)
+    lab[0, 4] = IGNORE                   # touches the frame: not enclosed
+    lab[:, 7:] = 3
+    lab[5, 6:8] = IGNORE                 # on the seam between two labels: disputed, stays ignore
+    out = tidy(lab, 1, 10)
+    assert out[0, 4] == IGNORE and (out[5, 6:8] == IGNORE).all()
+
+
+def test_tidy_diagonal_line_is_one_piece():
+    from segsmith.merge import tidy
+
+    lab = np.full((10, 10), 2, np.uint8)
+    for i in range(10):
+        lab[i, i] = 3                    # a 10 px diagonal: one 8-connected piece, kept at min_piece 5
+    assert (tidy(lab, 5, 0) == lab).all()
