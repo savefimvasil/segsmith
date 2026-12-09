@@ -13,10 +13,10 @@ from .ade20k import ADE20K, RELATED, STUFF, index_of, primary, synonyms
 IGNORE, BACKGROUND, FIRST = 0, 1, 2
 DEFAULT_THRESHOLD = 0.4
 
-PALETTE = [  # colour-blind friendly-ish, saturated enough to read over photos
-    (66, 133, 244), (52, 168, 83), (251, 188, 5), (234, 67, 53), (171, 71, 188), (0, 172, 193),
-    (255, 112, 67), (124, 179, 66), (92, 107, 192), (240, 98, 146), (141, 110, 99), (38, 166, 154),
-    (255, 167, 38), (126, 87, 194), (212, 225, 87), (77, 182, 172),
+PALETTE = [  # saturated enough to read over photos; any two differ by >= 35 CIELAB units (tests/test_overlay.py)
+    (66, 133, 244), (52, 168, 83), (251, 188, 5), (234, 67, 53), (171, 71, 188), (0, 188, 212),
+    (255, 128, 0), (244, 114, 182), (180, 215, 40), (141, 90, 60), (33, 11, 230), (115, 57, 98),
+    (109, 115, 6), (23, 115, 92), (230, 189, 115), (31, 104, 153),
 ]
 
 

@@ -31,7 +31,7 @@
   .cls { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:5px; cursor:pointer; }
   .cls:hover { background:#24262b; } .cls.active { outline:1px solid var(--accent); }
   .sw { width:14px; height:14px; border-radius:3px; flex:0 0 14px; }
-  .hatch { background:repeating-linear-gradient(45deg,#bbb 0 3px,#666 3px 6px); }
+  .hatch { background:repeating-linear-gradient(135deg,#cdcdcd 0 4px,#a5a5a5 4px 5px); }
   .k { margin-left:auto; } h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:4px 0 8px; }
   #msg { position:absolute; top:58px; left:50%; transform:translateX(-50%); background:#25324d; padding:6px 12px; border-radius:6px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #msg.show { opacity:1; } .stat { color:var(--muted); font-size:12px; margin-top:16px; line-height:1.7; }
@@ -118,11 +118,16 @@ function draw() {
   const w = cv.width, h = cv.height; ctx.drawImage(photo, 0, 0, w, h);
   if (!showOverlay && !sel) return;
   const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const period = Math.max(5, Math.round(Math.max(w, h) / 170));   // ignore: grey haze + fine hairlines, as in the overlays
   for (let j = 0, k = 0; j < w * h; j++, k += 4) {
     const v = maps[k]; let r = d[k] * .82, g = d[k + 1] * .82, b = d[k + 2] * .82;
     if (showOverlay) {
       if (v >= 2) { const c = colour(v); r = r * .5 + c[0] * .5; g = g * .5 + c[1] * .5; b = b * .5 + c[2] * .5; }
-      else if (v === 0) { const s = (((j % w) + Math.floor(j / w)) >> 3) & 1 ? 230 : 110; r = r * .55 + s * .45; g = g * .55 + s * .45; b = b * .55 + s * .45; }
+      else if (v === 0) {
+        const t = ((j % w) + Math.floor(j / w)) % period, dist = Math.min(t, period - t) / Math.SQRT2;
+        const s = ((d[k] + d[k + 1] + d[k + 2]) / 3 * .55 + 205 * .45) * (1 - .22 * Math.max(0, 1 - dist / .75));
+        r = g = b = s;
+      }
     }
     if (sel && sel[j]) { r = r * .6 + 255 * .4; g = g * .6 + 255 * .4; b = b * .6 + 255 * .4; }
     d[k] = r; d[k + 1] = g; d[k + 2] = b;

@@ -28,47 +28,80 @@ def font(size: int):
     return f
 
 
-def _edges(label: np.ndarray) -> np.ndarray:
-    e = np.zeros(label.shape, bool)
-    e[:-1] |= label[:-1] != label[1:]
-    e[1:] |= label[:-1] != label[1:]
-    e[:, :-1] |= label[:, :-1] != label[:, 1:]
-    e[:, 1:] |= label[:, :-1] != label[:, 1:]
-    return e
+FROST = 205.0        # ignore: the photo greyed and hazed towards this light grey ...
+FROST_MIX = 0.45     # ... this much,
+HAIR = 0.22          # with fine diagonal hairlines this much darker, so it also shows on white surfaces
+EDGE_MIX = 0.3       # outlines: the class colour mixed this much towards white
+
+
+def _soft(mask: np.ndarray, size: tuple[int, int], sigma: float) -> tuple[np.ndarray, tuple[slice, slice]] | None:
+    """A bool mask (any size) as coverage in [0, 1] at size (w, h): scaled with bilinear filtering and slightly
+    blurred, so fills and outlines get smooth, anti-aliased edges instead of a pixel staircase. Only the
+    mask's bounding box (plus a margin) is computed: -> (coverage, (rows, cols) of the photo) or None."""
+    from PIL import ImageFilter
+
+    w, h = size
+    mh, mw = mask.shape
+    ys, xs = np.nonzero(mask.any(1))[0], np.nonzero(mask.any(0))[0]
+    if not len(ys):
+        return None
+    sy, sx = h / mh, w / mw
+    py, px = int(np.ceil((3 * sigma + 1) / sy)) + 1, int(np.ceil((3 * sigma + 1) / sx)) + 1   # margin, mask px
+    my0, my1 = max(0, ys[0] - py), min(mh, ys[-1] + 1 + py)
+    mx0, mx1 = max(0, xs[0] - px), min(mw, xs[-1] + 1 + px)
+    y0, y1 = round(my0 * sy), round(my1 * sy)
+    x0, x1 = round(mx0 * sx), round(mx1 * sx)
+    part = Image.fromarray(mask[my0:my1, mx0:mx1].astype(np.uint8) * 255)
+    if part.size != (x1 - x0, y1 - y0):
+        part = part.resize((x1 - x0, y1 - y0), Image.BILINEAR)
+    if sigma > 0:
+        part = part.filter(ImageFilter.GaussianBlur(sigma))
+    return np.asarray(part, np.float32) / 255, (slice(y0, y1), slice(x0, x1))
+
+
+def _hairlines(ry: slice, rx: slice, long_side: int) -> np.ndarray:
+    """Anti-aliased diagonal lines, ~1 px wide, every ~0.6 % of the long side: 0 between lines, 1 on them."""
+    period = max(5, round(long_side / 170))
+    yy, xx = np.mgrid[ry, rx]
+    t = (xx + yy) % period
+    dist = np.minimum(t, period - t) / np.sqrt(2)          # distance to the nearest line, px
+    return np.clip(1 - dist / 0.75, 0, 1).astype(np.float32)
 
 
 def render(photo: Image.Image, label: np.ndarray, classes: list[dict], alpha=0.5, legend=True,
            only: set[int] | None = None, extra: dict[str, str] | None = None) -> Image.Image:
-    """photo: RGB; label: index map (any size, scaled nearest to the photo); classes: rows of classes.json.
+    """photo: RGB; label: index map (any size, scaled smoothly to the photo); classes: rows of classes.json.
+    Classes are a colour tint with a thin anti-aliased outline; ignore is the photo washed out to light grey.
     only: show just these indices (others drawn as plain photo) - used for animations."""
     w, h = photo.size
-    if label.shape != (h, w):
-        label = np.array(Image.fromarray(label).resize((w, h), Image.NEAREST))
     im = np.asarray(photo.convert("RGB")).astype(np.float32)
     grey = im.mean(2, keepdims=True)
     base = (0.8 * im + 0.2 * grey) * 0.82
     out = base.copy()
     show = lambda i: only is None or i in only
+    sigma = max(0.6, max(w, h) / 1400)            # ~0.7 px at 1024: enough to smooth, too little to blur
     colours = {c["index"]: np.array(c["color"], np.float32) for c in classes if c["index"] > BACKGROUND}
+    soft = {}
+    for i in ([IGNORE] if show(IGNORE) else []) + [i for i in colours if show(i)]:
+        s = _soft(label == i, (w, h), sigma)
+        if s is not None:
+            soft[i] = s
+    if IGNORE in soft:
+        a, (ry, rx) = soft[IGNORE]
+        frost = grey[ry, rx] * (1 - FROST_MIX) + FROST * FROST_MIX
+        frost *= 1 - HAIR * _hairlines(ry, rx, max(w, h))[..., None]
+        out[ry, rx] += (frost - out[ry, rx]) * a[..., None]
     for i, col in colours.items():
-        m = label == i
-        if m.any() and show(i):
-            out[m] = (1 - alpha) * base[m] + alpha * col
-    if show(IGNORE):
-        ign = label == IGNORE
-        if ign.any():
-            yy, xx = np.mgrid[0:h, 0:w]
-            stripe = ((xx + yy) // max(2, w // 160)) % 2 == 0
-            out[ign] = 0.55 * base[ign] + 0.45 * np.where(stripe[ign, None], 235.0, 120.0)
-    edge = _edges(label)
-    if w >= 600:  # 2 px edges on larger renders
-        edge[1:] |= edge[:-1]
-        edge[:, 1:] |= edge[:, :-1]
-    for i, col in colours.items():
-        m = edge & (label == i)
-        if show(i):
-            out[m] = col
-    img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+        if i in soft:
+            a, (ry, rx) = soft[i]
+            out[ry, rx] += (col - out[ry, rx]) * (alpha * a)[..., None]
+    for i, col in colours.items():                # outlines last, so no fill covers them
+        if i in soft:
+            a, (ry, rx) = soft[i]
+            line = np.clip(1 - np.abs(a - 0.5) / 0.3, 0, 1)   # a ~1.5 px band around the 50 % contour
+            edge = col + (255 - col) * EDGE_MIX
+            out[ry, rx] += (edge - out[ry, rx]) * line[..., None]
+    img = Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
     if legend:
         present = [c for c in classes if c["index"] > BACKGROUND and (label == c["index"]).any() and show(c["index"])]
         draw_legend(img, present, hatch=show(IGNORE) and (label == IGNORE).any(), extra=extra)
@@ -94,10 +127,13 @@ def draw_legend(img: Image.Image, rows: list[dict], hatch=False, extra: dict[str
     for k, (name, col) in enumerate(items):
         y = y0 + pad + k * fs * 1.35
         box = [x0 + pad, y + fs * 0.12, x0 + pad + sw, y + fs * 0.12 + sw * 0.85]
-        if col is None:
-            d.rectangle(box, fill=(180, 180, 180, 255))
-            for s in range(0, sw * 2, 4):
-                d.line([box[0] + s, box[1], box[0] + s - sw, box[3]], fill=(90, 90, 90, 255), width=1)
+        if col is None:    # ignore: the light grey wash, with a thin rim so it reads as a swatch
+            x0s, y0s = round(box[0]), round(box[1])
+            sws = Image.new("RGB", (round(box[2]) - x0s, round(box[3]) - y0s), (int(FROST),) * 3)
+            ds = ImageDraw.Draw(sws)
+            for s in range(-sws.size[1], sws.size[0], max(3, sw // 4)):
+                ds.line([s, sws.size[1], s + sws.size[1], 0], fill=(165, 165, 165), width=1)
+            img.paste(sws, (x0s, y0s))
         else:
             d.rounded_rectangle(box, radius=2, fill=col + (255,))
         d.text((x0 + pad + sw + gap, y), name if f.has_sup else name.replace("²", "2"), font=f, fill=(245, 245, 245, 255))
