@@ -39,7 +39,12 @@ flowchart LR
    claims within `--tie-margin` (0.02) become *ignore*.
 4. **Unclaimed pixels** are *background*, unless a class was rejected there by the cross-check or OneFormer
    sees one of your classes there that SAM 3 missed: then *ignore*.
-5. Instances are clipped to their class in the final map, made non-overlapping (best score first), and tiny
+5. **Size rule:** a piece of a stuff class or of background smaller than 0.05 % of the frame becomes *ignore*;
+   then a hole of *ignore* smaller than 0.02 % of the frame that is enclosed by one label takes that label,
+   unless either model saw one of your thing classes in it (a small lamp the cross-check turned down stays
+   *ignore*, it is not painted as the ceiling around it). Things are never removed for being small.
+   `--no-tidy` turns the rule off.
+6. Instances are clipped to their class in the final map, made non-overlapping (best score first), and tiny
    pieces dropped.
 
 `--no-cross-check` turns OneFormer off for custom classes. Classes without an ADE20K counterpart run on SAM 3
@@ -54,18 +59,22 @@ segsmith label ./photos --out ./labels              # --preset room is the defau
 
 | index | class | meaning |
 |---|---|---|
-| 0 | ignore | the models disagree, or a wall piece failed the main-wall checks |
+| 0 | ignore | the models disagree, a wall piece failed the main-wall checks, a mirror, or a speck (size rule) |
 | 1 | other | everything that is not floor, main wall or ceiling |
 | 2 | floor | floor, including rugs and wall-to-wall carpet |
 | 3 | wall | **main walls only** |
 | 4 | ceiling | ceiling |
 
 The room preset uses its own rule instead of the one above: floor, wall and ceiling only where SAM 3 and
-OneFormer agree, the main-wall checks below, and *other* only where neither model sees a room surface.
+OneFormer agree, the main-wall checks below, and *other* only where neither model sees a room surface. The
+size rule above applies to all four labels; the preset has no thing classes, so its pin-prick holes are filled
+whatever the models saw in them (on our hand-labelled rooms the fill matched the hand label on 92 % of the
+pixels where OneFormer saw an object, 85 % elsewhere).
 
-The **main wall** convention: a wall is the room's own wall surface. Doors, wardrobes, cabinets, windows and
-curtains are never wall, even when they sit flush in one: they end up *other* or *ignore*, like kitchen units,
-tub fronts and furniture. A wall pixel also needs an upright surface (MoGe-2 normals) and must belong to a
+The **main wall** convention: a wall is the room's own wall surface. Doors, wardrobes, cabinets, windows,
+curtains and fireplaces are never wall, even when they sit flush in one: they end up *other* or *ignore*, like
+kitchen units, tub fronts and furniture. A mirror is never floor, wall or ceiling, whatever its reflection
+shows: *ignore*. A wall pixel also needs an upright surface (MoGe-2 normals) and must belong to a
 piece of at least 1.5 % of the frame, so reveals, fascias, slivers and the sides of things end up *ignore*.
 
 Floor is asked for as "floor", "rug" and "carpet", because SAM 3 often does not call a fitted carpet "floor".

@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
   any two of its 16 colours are clearly different (no more blue next to indigo).
 - README shortened; output formats, the room preset's rules, review, clean, speed details and the FAQ moved to
   `docs/`. README media re-rendered from the current code as animated WebP.
+- Masks: a size rule now runs after the cross-check. A piece of a surface class (stuff, or background) smaller
+  than 0.05 % of the photo becomes *ignore*; a hole of *ignore* smaller than 0.02 % that one label encloses on
+  every side takes that label, unless either model saw an asked-for thing in it. Things are never dropped
+  for being small. `--no-tidy` turns it off.
+- Room preset: a fireplace is never wall (its surround was often painted as wall), and what SAM 3 calls a
+  mirror is never floor, wall or ceiling: it becomes *ignore*.
 
 ### Added
 - `segsmith label`: batch labelling with SAM 3 text prompts, OneFormer ADE20K cross-check, resumable runs

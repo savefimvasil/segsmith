@@ -76,8 +76,8 @@ Apple M4, 16 GB, about 1024 px photos, models downloaded ([details and `--half`]
 
 | job | s / photo | 1000 photos | peak memory |
 |---|---|---|---|
-| room preset | 7.6 | ~2.1 h | 9.2 GB |
-| room preset, `--half` | 6.9 | ~1.9 h | 6.1 GB |
+| room preset | 6.8 | ~1.9 h | 9.4 GB |
+| room preset, `--half` | 5.8 | ~1.6 h | 5.9 GB |
 | 6 custom classes, `--half` | 4.5 | ~1.2 h | 4.9 GB |
 | room preset, CPU only (3 photos) | 34 | ~10 h | 5.6 GB |
 
@@ -88,12 +88,12 @@ We have no CUDA or Windows numbers yet; reports are welcome.
 - **Pseudo-labels, not ground truth.** Expect mistakes on unusual objects, reflections, glass, clutter, thin
   structures, and classes SAM 3 reads differently from you ("door" also finds cabinet doors). Use the review page.
 - **Strict by design:** disagreement becomes *ignore*. That costs coverage (11 % of the pixels on average on our 30
-  sample rooms, 2–35 % per photo) but keeps wrong labels out. Train with ignore as "don't care".
+  sample rooms, 2–34 % per photo) but keeps wrong labels out. Train with ignore as "don't care".
 - **ADE20K matching is by name.** "lamp" also accepts light, chandelier and sconce; check `segsmith classes`.
 - **Areas are estimates** from one photo: MoGe-2's scale error is squared in an area, and hidden surface is
   missing. Not validated against measured rooms ([how areas work](docs/how-it-works.md#surface-areas)).
 - **Tested small:** tens of photos on an Apple M4, not thousands, not CUDA or Windows.
-- **Memory:** about 9.2 GB in full precision on a Mac, 6.1 GB with `--half`.
+- **Memory:** about 9.4 GB in full precision on a Mac, 5.9 GB with `--half`.
 
 ## Model licences
 
