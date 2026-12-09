@@ -4,7 +4,8 @@ Classes (semantic PNG): 0 ignore, 1 other, 2 floor, 3 wall, 4 ceiling.
 - A class only where SAM 3 and OneFormer (ADE20K) agree; "other" only where neither says wall/floor/ceiling.
 - Floor includes rugs and carpets: SAM 3 is asked for "floor", "rug" and "carpet" (it reads words literally,
   and a wall-to-wall carpet is often not "floor" to it); OneFormer's floor and rug/carpet classes both count.
-- Doors, wardrobes, cabinets, windows and curtains (SAM 3) are never wall -> they end up other or ignore.
+- Doors, wardrobes, cabinets, windows, curtains and fireplaces (SAM 3) are never wall -> other or ignore.
+- Mirrors (SAM 3) are never floor, wall or ceiling, whatever their reflection shows -> ignore.
 - Wall also needs an upright surface normal (MoGe-2) and a connected piece >= 1.5 % of the frame,
   so reveals, fascias, slivers and the sides of things -> ignore.
 """
@@ -14,9 +15,10 @@ import numpy as np
 
 from .classes import PALETTE, ClassSpec
 
-PROMPTS = ["wall", "floor", "ceiling", "door", "wardrobe", "cabinet", "window", "curtain", "rug", "carpet"]
 FLOOR_PROMPTS = ["floor", "rug", "carpet"]
-NOT_WALL_PROMPTS = ["door", "wardrobe", "cabinet", "window", "curtain"]
+NOT_WALL_PROMPTS = ["door", "wardrobe", "cabinet", "window", "curtain", "fireplace"]
+NO_SURFACE_PROMPTS = ["mirror"]     # what SAM 3 finds here is never floor, wall or ceiling -> ignore
+PROMPTS = ["wall", "floor", "ceiling", *NOT_WALL_PROMPTS, *FLOOR_PROMPTS[1:], *NO_SURFACE_PROMPTS]
 OWNER = {"floor": 0, "rug": 0, "carpet": 0, "wall": 1, "ceiling": 2}   # prompt -> position in SPECS
 THRESHOLD = 0.4
 ADE_WALL, ADE_FLOOR, ADE_RUG, ADE_CEILING = 0, 3, 28, 5
@@ -62,4 +64,6 @@ def label_room(sam: dict[str, np.ndarray], ade_top: np.ndarray, normal: np.ndarr
         keep[1:] = sizes >= MIN_WALL_PIECE * h * w
         wall = keep[lab]
     L[wall] = WALL
+    if NO_SURFACE_PROMPTS:
+        L[any_of(NO_SURFACE_PROMPTS) & (L >= FLOOR)] = 0
     return L

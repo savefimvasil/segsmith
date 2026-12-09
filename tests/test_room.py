@@ -91,3 +91,42 @@ def test_missing_prompts_are_tolerated():
     ade = np.zeros((H, W), np.uint8)
     L = label_room({"wall": np.ones((H, W), bool)}, ade, normals())
     assert (L[:30] == 3).all()
+
+
+# ---------------------------------------------------------------- fireplace, mirror
+
+def test_fireplace_is_not_wall():
+    from segsmith import room
+
+    assert "fireplace" in room.NOT_WALL_PROMPTS and "fireplace" in room.PROMPTS
+    ade = np.zeros((H, W), np.uint8)
+    ade[10:30, 10:30] = 49                   # OneFormer: fireplace
+    sam = masks(wall=np.s_[:30, :])          # SAM 3 calls the painted stone wall too ...
+    sam["fireplace"] = np.zeros((H, W), bool)
+    sam["fireplace"][10:30, 10:30] = True    # ... and also finds the fireplace
+    L = label_room(sam, ade, normals())
+    assert (L[10:30, 10:30] == 1).all()      # both models agree it is not a room surface: other
+    assert (L[:10] == 3).all()
+
+
+def test_fireplace_where_oneformer_says_wall_is_ignore():
+    ade = np.zeros((H, W), np.uint8)
+    sam = masks(wall=np.s_[:30, :])
+    sam["fireplace"] = np.zeros((H, W), bool)
+    sam["fireplace"][10:30, 10:30] = True
+    L = label_room(sam, ade, normals())
+    assert (L[10:30, 10:30] == 0).all()      # SAM 3 fireplace, OneFormer wall: disagreement
+
+
+def test_mirror_is_never_a_surface():
+    from segsmith import room
+
+    assert "mirror" in room.NO_SURFACE_PROMPTS and "mirror" in room.PROMPTS
+    ade = np.full((H, W), 0, np.uint8)
+    ade[30:] = 3
+    sam = masks(wall=np.s_[:30, :], floor=np.s_[30:, :])
+    sam["mirror"] = np.zeros((H, W), bool)
+    sam["mirror"][20:36, 5:15] = True        # a mirror whose reflection both models read as wall and floor
+    L = label_room(sam, ade, normals())
+    assert (L[20:36, 5:15] == 0).all()
+    assert (L[:20] == 3).all() and (L[36:] == 2).all()
