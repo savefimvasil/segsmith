@@ -104,17 +104,32 @@ def test_version_help_and_module_entry(capsys):
     assert r.returncode == 0 and r.stdout.strip() == f"segsmith {__version__}"
 
 
-def test_every_flag_in_the_readme_exists():
+def test_every_flag_in_the_readme_and_docs_exists():
     import re
     from pathlib import Path
 
-    readme = Path(__file__).parents[1] / "README.md"
+    root = Path(__file__).parents[1]
+    pages = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    assert len(pages) > 1
     known = set()
     ap = build()
     for sub in ap._subparsers._group_actions[0].choices.values():
         known |= {o for a in sub._actions for o in a.option_strings}
-    used = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", readme.read_text(encoding="utf-8")))
-    assert used - known - {"--version", "--index-url"} == set()
+    for page in pages:
+        used = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", page.read_text(encoding="utf-8")))
+        assert used - known - {"--version", "--index-url"} == set(), page.name
+
+
+def test_docs_links_resolve():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    for page in [root / "README.md", *sorted((root / "docs").glob("*.md"))]:
+        text = page.read_text(encoding="utf-8")
+        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text) + re.findall(r'<img src="([^"]+)"', text):
+            if not target.startswith(("http://", "https://", "mailto:")):
+                assert (page.parent / target).exists(), f"{page.name}: {target}"
 
 
 def test_classes_command(capsys):

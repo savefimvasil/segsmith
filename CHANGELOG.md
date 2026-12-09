@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.1.0] - unreleased
 
+### Changed
+- Overlays: classes are drawn with smooth, anti-aliased fills and thin outlines; *ignore* is the photo greyed
+  out with fine hairlines instead of a coarse hatch (the review page draws it the same way). New class palette:
+  any two of its 16 colours are clearly different (no more blue next to indigo).
+- README shortened; output formats, the room preset's rules, review, clean, speed details and the FAQ moved to
+  `docs/`. README media re-rendered from the current code as animated WebP.
+
 ### Added
 - `segsmith label`: batch labelling with SAM 3 text prompts, OneFormer ADE20K cross-check, resumable runs
   (every file is written whole or not at all; `manifest.jsonl` lists the finished photos), progress with ETA,
