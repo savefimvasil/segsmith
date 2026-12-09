@@ -104,9 +104,17 @@ def test_size_rule_is_on_by_default_and_can_be_turned_off(custom, tmp_path):
     assert lab.tidy and 4 < MIN_PIECE * 200 * 200 and MAX_HOLE > 0
     L = lab(p).label
     assert (L[10:12, 150:152] == 4).all()              # a thing may be small: kept
-    lab.models["sam3"].table["wall"] = [(0.9, lambda h, w: ~np.pad(np.ones((2, 2), bool), ((50, h - 52), (50, w - 52))))]
-    lab.models["oneformer"] = FakeOneFormer(lambda h, w: np.where(
-        np.pad(np.ones((2, 2), bool), ((50, h - 52), (50, w - 52))), 23, 0).astype(np.uint8))
+    hole = lambda h, w: np.pad(np.ones((2, 2), bool), ((50, h - 52), (50, w - 52)))
+    lab.models["oneformer"] = FakeOneFormer(lambda h, w: np.where(hole(h, w), 3, 0).astype(np.uint8))   # floor
     assert (lab(p).label[50:52, 50:52] == 2).all()     # a 4 px enclosed hole of disagreement takes the wall
+    lab.models["sam3"].table["wall"] = [(0.9, lambda h, w: ~hole(h, w))]
+    lab.models["oneformer"] = FakeOneFormer(lambda h, w: np.where(hole(h, w), 23, 0).astype(np.uint8))   # sofa
+    assert (lab(p).label[50:52, 50:52] == 0).all()     # OneFormer saw an asked-for thing there: stays ignore
+    lab.models["oneformer"] = FakeOneFormer(lambda h, w: np.where(hole(h, w), 3, 0).astype(np.uint8))
+    lab.models["sam3"].table["mug"] = [(0.7, hole)]
+    lab.models["sam3"].table["wall"] = [(0.9, lambda h, w: np.ones((h, w), bool))]
+    lab.specs[2].ade20k = [0]                            # a mug OneFormer reads as wall: the cross-check turns it down
+    assert (lab(p).label[50:52, 50:52] == 0).all()     # SAM 3 saw an asked-for thing there: stays ignore
+    lab.models["sam3"].table["mug"] = []
     lab.tidy = False
     assert (lab(p).label[50:52, 50:52] == 0).all()     # --no-tidy: stays ignore

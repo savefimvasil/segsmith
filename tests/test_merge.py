@@ -232,7 +232,7 @@ def _pieces(mask):
     return out
 
 
-def reference_tidy(label, min_piece, max_hole, keep=()):
+def reference_tidy(label, min_piece, max_hole, keep=(), protect=None):
     out = label.copy()
     h, w = label.shape
     for v in np.unique(label):
@@ -245,6 +245,8 @@ def reference_tidy(label, min_piece, max_hole, keep=()):
     filled = out.copy()
     for piece in _pieces(out == IGNORE):
         if len(piece) >= max_hole or any(y in (0, h - 1) or x in (0, w - 1) for y, x in piece):
+            continue
+        if protect is not None and any(protect[p] for p in piece):
             continue
         around = {int(out[y + dy, x + dx]) for y, x in piece for dy in (-1, 0, 1) for dx in (-1, 0, 1)
                   if (y + dy, x + dx) not in piece}
@@ -269,8 +271,9 @@ def test_tidy_matches_reference_on_random_scenes():
         lab[noise] = rng.integers(0, 5, int(noise.sum()))
         min_piece, max_hole = int(rng.integers(1, 8)), int(rng.integers(0, 10))
         keep = {4} if trial % 2 else ()
-        got = tidy(lab, min_piece, max_hole, keep)
-        assert (got == reference_tidy(lab, min_piece, max_hole, keep)).all(), trial
+        protect = rng.random((h, w)) < 0.1 if trial % 3 else None
+        got = tidy(lab, min_piece, max_hole, keep, protect)
+        assert (got == reference_tidy(lab, min_piece, max_hole, keep, protect)).all(), trial
         assert got.dtype == np.uint8
 
 
@@ -305,6 +308,38 @@ def test_tidy_hole_at_the_edge_or_between_two_labels_stays_ignore():
     lab[5, 6:8] = IGNORE                 # on the seam between two labels: disputed, stays ignore
     out = tidy(lab, 1, 10)
     assert out[0, 4] == IGNORE and (out[5, 6:8] == IGNORE).all()
+
+
+def test_tidy_hole_where_a_model_saw_an_asked_for_thing_stays_ignore():
+    from segsmith.merge import tidy
+
+    lab = np.full((10, 10), 4, np.uint8)  # a ceiling
+    lab[3:5, 3:5] = IGNORE               # a small lamp the cross-check turned down
+    lab[7, 7] = IGNORE                   # a pin-prick nobody saw anything in
+    seen = np.zeros(lab.shape, bool)
+    seen[4, 4] = True                    # one pixel of the hole is enough
+    out = tidy(lab, 1, 10, protect=seen)
+    assert (out[3:5, 3:5] == IGNORE).all() and out[7, 7] == 4
+
+
+def test_thing_seen_marks_sam_things_over_threshold_and_oneformer_things():
+    from segsmith.classes import parse_classes
+    from segsmith.merge import Instance, thing_seen
+
+    specs = parse_classes("wall, lamp")           # lamp is a thing with ADE20K counterparts, wall is stuff
+    lamp = specs[1]
+    assert lamp.kind == "thing" and lamp.ade20k
+    m = np.zeros((6, 6), bool)
+    m[1, 1] = True
+    low = np.zeros((6, 6), bool)
+    low[2, 2] = True
+    wall = np.ones((6, 6), bool)
+    ade = np.zeros((6, 6), np.uint8)
+    ade[5, 5] = lamp.ade20k[0]
+    insts = [Instance(1, 0.9, m), Instance(1, lamp.threshold / 2, low), Instance(0, 0.9, wall)]
+    seen = thing_seen(specs, insts, ade, (6, 6))
+    assert seen[1, 1] and not seen[2, 2] and seen[5, 5] and seen.sum() == 2
+    assert thing_seen(specs, insts, None, (6, 6)).sum() == 1
 
 
 def test_tidy_diagonal_line_is_one_piece():

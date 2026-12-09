@@ -88,13 +88,29 @@ def merge(specs: list[ClassSpec], instances: list[Instance], ade_top: np.ndarray
     return label
 
 
-def tidy(label: np.ndarray, min_piece: int, max_hole: int, keep=()) -> np.ndarray:
+def thing_seen(specs: list[ClassSpec], instances: list[Instance], ade_top: np.ndarray | None, shape) -> np.ndarray:
+    """Pixels where either model saw one of the asked-for things: a SAM 3 instance of a thing class at or over its
+    threshold, or OneFormer's top class among a thing class's ADE20K counterparts. Holes there are not filled."""
+    seen = np.zeros(shape, bool)
+    things = [i for i, s in enumerate(specs) if s.kind == "thing"]
+    for inst in instances:
+        if inst.cls in things and inst.score >= specs[inst.cls].threshold:
+            seen |= inst.mask
+    ids = [a for i in things for a in specs[i].ade20k]
+    if ade_top is not None and ids:
+        seen |= np.isin(ade_top, ids)
+    return seen
+
+
+def tidy(label: np.ndarray, min_piece: int, max_hole: int, keep=(), protect: np.ndarray | None = None) -> np.ndarray:
     """Size rule, applied to the finished map (a new array is returned):
     1. A connected piece of a surface label (stuff classes and background; not the labels in `keep`, i.e.
        things, which may be small and whole) smaller than `min_piece` px becomes ignore: surface specks that
        small agree with careful hand labels about as often as a coin flip.
     2. Then a connected piece of ignore smaller than `max_hole` px that does not touch the frame's edge and is
-       enclosed by a single label takes that label: a pin-prick of disagreement inside one surface.
+       enclosed by a single label takes that label: a pin-prick of disagreement inside one surface. A hole that
+       touches `protect` (where either model saw one of the asked-for things) stays ignore, so a small lamp the
+       cross-check turned down is never painted as the ceiling around it.
     Pieces are 8-connected, so a thin diagonal line counts as one piece."""
     from scipy import ndimage
 
@@ -121,6 +137,8 @@ def tidy(label: np.ndarray, min_piece: int, max_hole: int, keep=()) -> np.ndarra
                 continue                                    # an edge piece is not enclosed
             win = (slice(ys.start - 1, ys.stop + 1), slice(xs.start - 1, xs.stop + 1))
             hole = cc[win] == i
+            if protect is not None and protect[win][hole].any():
+                continue
             ring = ndimage.binary_dilation(hole, eight) & ~hole
             around = np.unique(out[win][ring])
             if len(around) == 1 and around[0] != IGNORE:

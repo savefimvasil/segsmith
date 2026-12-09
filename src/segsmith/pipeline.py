@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from . import __version__, room
 from .classes import FIRST, IGNORE, ClassSpec, table
-from .merge import Instance, dedupe, final_instances, merge, tidy
+from .merge import Instance, dedupe, final_instances, merge, thing_seen, tidy
 from .models import MOGE_REPO, ONEFORMER_REPO, SAM3_REPO
 
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -379,8 +379,11 @@ class Labeler:
                 if inst.score >= specs[inst.cls].threshold:
                     claimed |= inst.mask
         if self.tidy:
-            things = () if self.preset else {FIRST + i for i, s in enumerate(specs) if s.kind == "thing"}
-            lab = tidy(lab, max(2, round(MIN_PIECE * h * w)), round(MAX_HOLE * h * w), things)
+            things, protect = (), None
+            if not self.preset:
+                things = {FIRST + i for i, s in enumerate(specs) if s.kind == "thing"}
+                protect = thing_seen(specs, insts, ade, size)
+            lab = tidy(lab, max(2, round(MIN_PIECE * h * w)), round(MAX_HOLE * h * w), things, protect)
         final = final_instances(insts, lab, specs, max(4, int(MIN_INSTANCE * h * w)))
         t["merge"] = time.perf_counter() - t0
 
