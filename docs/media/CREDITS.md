@@ -1,7 +1,11 @@
 # Credits
 
-All photos used in this folder (samples and the frames of every GIF) are **CC0 1.0 (public domain dedication)**
-as published by their authors on Flickr. No attribution is required; we list them anyway.
+All photos used in this folder (samples and the frames of every animation) are **CC0 1.0 (public domain
+dedication)** or **public domain**, as published by their authors on Flickr and Wikimedia Commons. No
+attribution is required; we list them anyway. No photo was edited; every mask, outline and number in the
+animations is segsmith's own output.
+
+## Flickr (CC0 1.0)
 
 | File | Title | Author | Source | Licence |
 |---|---|---|---|---|
@@ -16,4 +20,21 @@ as published by their authors on Flickr. No attribution is required; we list the
 | empty-room.jpg | Empty room | – FelixM – | https://www.flickr.com/photos/91875255@N05/27144025102 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | laundry-room.jpg | Laundry Room, Biltmore House, Biltmore Estate, Asheville, NC | w_lemay | https://www.flickr.com/photos/59081381@N03/46727928441 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
-The GIFs and the social preview are made from these photos with segsmith's own outputs.
+## Wikimedia Commons (CC0 1.0 or public domain)
+
+Used in the animations only (not in `samples/`); the 1920 px thumbnails were labelled.
+
+| Used in | File | Author | Licence |
+|---|---|---|---|
+| hero, rooms-grid, review | [Hotel-suite-living-room.jpg](https://commons.wikimedia.org/wiki/File:Hotel-suite-living-room.jpg) | Derek Jensen (Tysto) | Public domain |
+| custom-classes, review | [Protea Hotel Fürstenhof interior lounge in Windhoek, Namibia.jpg](https://commons.wikimedia.org/wiki/File:Protea_Hotel_F%C3%BCrstenhof_interior_lounge_in_Windhoek,_Namibia.jpg) | Wiki.cullin | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rooms-grid, review | [Bedroom - Leighton House Museum - London - DSC01777.jpg](https://commons.wikimedia.org/wiki/File:Bedroom_-_Leighton_House_Museum_-_London_-_DSC01777.jpg) | Daderot | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rooms-grid, review | [Standen House kitchen 2024-10-08.jpg](https://commons.wikimedia.org/wiki/File:Standen_House_kitchen_2024-10-08.jpg) | Andy Li | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rooms-grid, review | [Apartment hotel Nice.jpg](https://commons.wikimedia.org/wiki/File:Apartment_hotel_Nice.jpg) | Paikan06 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rooms-grid | [Human Kinetics Lounge 1.jpg](https://commons.wikimedia.org/wiki/File:Human_Kinetics_Lounge_1.jpg) | Timothygetsschooled at English Wikipedia | Public domain |
+| rooms-grid, review | [Spitalfields London Flat April 2021.jpg](https://commons.wikimedia.org/wiki/File:Spitalfields_London_Flat_April_2021.jpg) | SallyKerr | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rooms-grid, review | [Interior of SFLC India office.jpg](https://commons.wikimedia.org/wiki/File:Interior_of_SFLC_India_office.jpg) | Contrapunctus-1 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| review | [Narrowboat Interior Cozy Living Space.jpg](https://commons.wikimedia.org/wiki/File:Narrowboat_Interior_Cozy_Living_Space.jpg) | TudorTulok | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+Flickr photos in the animations: rooms-grid and review (family-room, kitchen-dining), surface-areas
+(open-plan-kitchen), terminal (all ten). The social preview is the last frame of the hero.
