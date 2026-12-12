@@ -1,5 +1,3 @@
-<div align="center">
-
 # segsmith
 
 **Label folders of photos on your own machine with text prompts.**
