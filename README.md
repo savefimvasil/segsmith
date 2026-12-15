@@ -17,7 +17,7 @@ PNG, COCO, YOLO and Label Studio. Your photos and labels never leave your comput
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/savefimvasil/segsmith
+pip install git+https://github.com/savefimvasil/segsmith   # or a fixed release: …/segsmith@v0.1.0
 hf auth login        # once: SAM 3 is gated, get access first (see below)
 segsmith label ./photos --out ./labels --classes "sofa, rug, lamp, plant"
 ```

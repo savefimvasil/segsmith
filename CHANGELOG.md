@@ -3,7 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-15
+
+### Fixed
+- YOLO export: where symlinks are not allowed (Windows by default), `yolo/images` holds hard links, and a
+  rebuild left the hard link of a photo rejected in review without its label file, so Ultralytics trained on
+  it as background. Hard links to the photos are now cleared too; your own copies stay. Thanks @lehuuchinh (#1).
 
 ### Changed
 - Overlays: classes are drawn with smooth, anti-aliased fills and thin outlines; *ignore* is the photo greyed
