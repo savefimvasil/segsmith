@@ -180,9 +180,17 @@ def test_yolo_images_are_links_named_like_the_labels(labelled, photos):
     assert os.path.samefile(images / "sub__b.png", photos / "sub" / "b.png")
 
 
-def test_yolo_rebuild_drops_rejected_and_keeps_your_own_copies(labelled, photos):
+@pytest.mark.parametrize("links", ["symlinks", "hard links"])
+def test_yolo_rebuild_drops_rejected_and_keeps_your_own_copies(labelled, photos, monkeypatch, links):
     from segsmith.review import Store
 
+    if links == "hard links":                                      # Windows without the right to make symlinks
+        def no_symlinks(*a, **kw):
+            raise OSError("symlinks are not allowed here")
+
+        monkeypatch.setattr(os, "symlink", no_symlinks)
+        yolo(labelled)
+        assert not any(p.is_symlink() for p in (labelled / "yolo" / "images").iterdir())
     own = labelled / "yolo" / "images" / "c.jpeg"
     own.unlink()
     own.write_bytes((photos / "c.jpeg").read_bytes())             # a real copy instead of the link

@@ -168,6 +168,17 @@ def _link(src: Path, dst: Path) -> bool:
     return False
 
 
+def _is_link_to(path: Path, row: dict | None, run: dict) -> bool:
+    """Whether `path` is a hard link to the photo of this manifest row. With a link count of 1 it is the
+    only copy of the photo, so never a link that may be removed."""
+    from .pipeline import find_photo
+
+    try:
+        return row is not None and path.stat().st_nlink > 1 and os.path.samefile(path, find_photo(row, run))
+    except OSError:
+        return False
+
+
 def _frac(poly: np.ndarray, w: int, h: int) -> np.ndarray:
     """Pixel corners (centres of the mask's border pixels) -> fractions of the frame."""
     return np.clip((poly + 0.5) / np.array([w, h], np.float64), 0.0, 1.0)
@@ -185,8 +196,8 @@ def yolo(out: Path) -> str:
         d.mkdir(parents=True, exist_ok=True)
     for old in labels.glob("*.txt"):
         old.unlink()
-    for old in images.iterdir():
-        if old.is_symlink():
+    for old in images.iterdir():                                    # a photo left here without labels would train as empty
+        if old.is_symlink() or _is_link_to(old, rows.get(old.stem), run):
             old.unlink()
     cid = {c["index"]: i for i, c in enumerate(cats)}
     n = n_img = unlinked = 0
