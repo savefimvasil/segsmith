@@ -1,13 +1,13 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.24", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "segsmith"
-version = "0.1.0"
+version = "0.1.1"
 description = "Label photos locally with text prompts: SAM 3 masks, OneFormer cross-check, COCO/YOLO/Label Studio exports."
-readme = "README.md"
 license = "MIT"
+dynamic = ["readme"]
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/segsmith/_vendor/moge/LICENSE"]
 authors = [{ name = "The segsmith authors" }]
 requires-python = ">=3.10"
@@ -43,6 +43,21 @@ segsmith = "segsmith.cli:main"
 [project.urls]
 Homepage = "https://github.com/savefimvasil/segsmith"
 Issues = "https://github.com/savefimvasil/segsmith/issues"
+
+# PyPI shows the README without the repo around it: images and links to repo files become absolute there.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'src="(?!https?://)([^"]+)"'
+replacement = 'src="https://raw.githubusercontent.com/savefimvasil/segsmith/main/\1"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#)([^)]+)\)'
+replacement = '](https://github.com/savefimvasil/segsmith/blob/main/\1)'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/segsmith"]
