@@ -23,6 +23,9 @@ hf auth login        # once: SAM 3 is gated, get access first (see below)
 segsmith label ./photos --out ./labels --classes "sofa, rug, lamp, plant"
 ```
 
+Install the PyPI release as above for normal use. For the latest main from GitHub, with changes not released yet:
+`pip install git+https://github.com/savefimvasil/segsmith.git`.
+
 You get a class-index PNG, an overlay and the instances per photo, plus `coco.json` for the whole set. Run the
 same command again after a crash or Ctrl-C and it carries on where it stopped.
 

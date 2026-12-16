@@ -4,8 +4,9 @@ Thanks for helping. Bug reports, label-quality examples and small focused pull r
 
 ## Set up
 
-To use segsmith, `pip install segsmith` (or `pipx install segsmith` / `uv tool install segsmith`) is all you need.
-To work on it:
+To use segsmith, install the release from PyPI: `pip install segsmith` (or `pipx install segsmith` /
+`uv tool install segsmith`). To try the latest main before it is released:
+`pip install git+https://github.com/savefimvasil/segsmith.git`. To work on it:
 
 ```bash
 git clone https://github.com/savefimvasil/segsmith && cd segsmith
