@@ -5,6 +5,7 @@
 SAM 3 finds what you name, OneFormer double-checks it, and you get masks ready for training:
 PNG, COCO, YOLO and Label Studio. Your photos and labels never leave your computer.
 
+[![PyPI](https://img.shields.io/pypi/v/segsmith.svg)](https://pypi.org/project/segsmith/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![CI](https://github.com/savefimvasil/segsmith/actions/workflows/ci.yml/badge.svg)](https://github.com/savefimvasil/segsmith/actions/workflows/ci.yml)
@@ -17,7 +18,7 @@ PNG, COCO, YOLO and Label Studio. Your photos and labels never leave your comput
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/savefimvasil/segsmith   # or a fixed release: …/segsmith@v0.1.0
+pip install segsmith  # or: pipx install segsmith / uv tool install segsmith
 hf auth login        # once: SAM 3 is gated, get access first (see below)
 segsmith label ./photos --out ./labels --classes "sofa, rug, lamp, plant"
 ```
