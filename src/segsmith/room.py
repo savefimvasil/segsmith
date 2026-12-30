@@ -65,5 +65,5 @@ def label_room(sam: dict[str, np.ndarray], ade_top: np.ndarray, normal: np.ndarr
         wall = keep[lab]
     L[wall] = WALL
     if NO_SURFACE_PROMPTS:
-        L[any_of(NO_SURFACE_PROMPTS) & (L >= FLOOR)] = 0
+        L[any_of(NO_SURFACE_PROMPTS)] = 0   # a mirror is ignore, never floor/wall/ceiling and never "other"
     return L
