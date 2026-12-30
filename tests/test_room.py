@@ -130,3 +130,12 @@ def test_mirror_is_never_a_surface():
     L = label_room(sam, ade, normals())
     assert (L[20:36, 5:15] == 0).all()
     assert (L[:20] == 3).all() and (L[36:] == 2).all()
+
+def test_mirror_where_nobody_says_surface_is_ignore_not_other():
+    ade = np.full((H, W), 15, np.uint8)      # OneFormer: table everywhere, no room surface
+    sam = masks()
+    sam["mirror"] = np.zeros((H, W), bool)
+    sam["mirror"][10:30, 10:30] = True       # SAM 3 finds a mirror; neither model reads a surface in it
+    L = label_room(sam, ade, normals())
+    assert (L[10:30, 10:30] == 0).all()      # ignore, as documented for mirrors
+    assert (L[:10] == 1).all()               # the rest is still other
