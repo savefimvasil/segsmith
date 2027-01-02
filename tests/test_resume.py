@@ -169,6 +169,18 @@ def test_other_classes_or_label_size_are_refused(photos, tmp_path, custom):
     assert (files(out), (out / "classes.json").read_text()) == before
 
 
+def test_changed_labelling_settings_are_refused_on_resume(photos, tmp_path, custom):
+    out = tmp_path / "out"
+    run(photos, out, custom(), quiet=True)
+    before = files(out), (out / "classes.json").read_text()
+    for changed in (custom(tie_margin=0.5), custom(tidy=False), custom(depth=True), custom(half=True)):
+        with pytest.raises(SystemExit, match="--overwrite"):
+            run(photos, out, changed, quiet=True)
+    assert (files(out), (out / "classes.json").read_text()) == before
+    s = run(photos, out, custom(), quiet=True)          # identical settings still resume
+    assert s["this_run"]["skipped"] == 3 and s["this_run"]["done"] == 0
+
+
 def test_broken_photos_are_logged_and_do_not_stop_the_batch(photos, tmp_path, custom, capsys):
     out = tmp_path / "out"
     (photos / "also-broken.png").write_bytes(b"\x89PNG\r\n\x1a\n")

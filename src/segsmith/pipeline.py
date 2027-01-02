@@ -429,6 +429,7 @@ class Output:
         self.root = Path(os.path.abspath(root)) if root is not None else (inp if inp.is_dir() else inp.parent)
         run = {"tool": "segsmith", "version": __version__, "preset": "room" if labeler.preset else None,
                "label_size": labeler.size, "tie_margin": labeler.tie_margin, "tidy": labeler.tidy, "half": bool(labeler.half),
+               "depth": bool(labeler.depth),
                "input": str(inp), "root": str(self.root),
                "models": {"sam3": labeler.sam3_repo, "oneformer": labeler.oneformer_repo if "oneformer" in labeler.needs() else None,
                           "moge": labeler.moge_repo if "moge" in labeler.needs() else None},
@@ -436,9 +437,20 @@ class Output:
         cj = out / "classes.json"
         if cj.exists() and not overwrite and read_manifest(out):   # an empty folder (a first try that failed) is free
             old = read_json(cj)
-            same = _class_key(old.get("classes", [])) == _class_key(self.classes) and old.get("label_size") == labeler.size
+            # every setting that changes the labels (or adds depth) must match, or finished photos would
+            # silently keep labels made with the old settings while classes.json claims the new ones.
+            # Missing keys are folders from before the key was recorded: take the default of the time.
+            same = (_class_key(old.get("classes", [])) == _class_key(self.classes)
+                    and old.get("label_size") == labeler.size
+                    and old.get("preset") == run["preset"]
+                    and old.get("tie_margin", 0.02) == labeler.tie_margin
+                    and old.get("tidy", True) == labeler.tidy
+                    and old.get("half", False) == bool(labeler.half)
+                    and old.get("depth", False) == bool(labeler.depth)
+                    and (old.get("models") is None or old.get("models") == run["models"]))
             if not same:
-                raise SystemExit(f"{out} was labelled with other classes or label size. Use a new --out, or --overwrite to redo it.")
+                raise SystemExit(f"{out} was labelled with other classes or label size or settings. "
+                                 "Use a new --out, or --overwrite to redo it.")
         write_text(cj, json.dumps(run, indent=1))
         self.manifest = out / "manifest.jsonl"
         if overwrite and self.manifest.exists():
